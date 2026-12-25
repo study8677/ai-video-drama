@@ -163,5 +163,24 @@ class UsePrevLastFrameValidationTest(unittest.TestCase):
         )
 
 
+class EpisodeValidationTest(unittest.TestCase):
+    def test_valid_single_and_multi_episode_integers_accepted(self):
+        project = make_project(make_prompt(), make_prompt())
+        project["shots"][0]["episode"] = 1
+        project["shots"][1]["episode"] = 2
+        errors, _, _ = validate_and_export.validate_project(project)
+        self.assertEqual(errors, [])
+
+    def test_invalid_episode_types_and_values_rejected(self):
+        for bad in ("1", "2", True, False, 0, -1, 1.5, None, []):
+            project = make_project(make_prompt(), make_prompt())
+            project["shots"][1]["episode"] = bad
+            errors, _, _ = validate_and_export.validate_project(project)
+            self.assertTrue(
+                any("shot_2" in e and "episode" in e for e in errors),
+                (bad, errors),
+            )
+
+
 if __name__ == "__main__":
     unittest.main()

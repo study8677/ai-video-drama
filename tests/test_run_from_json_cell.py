@@ -22,6 +22,17 @@ def load_run_shot():
     return module
 
 
+def load_validate_shot_episodes():
+    tree = ast.parse(SOURCE.read_text(encoding="utf-8"))
+    fn = next(
+        node for node in tree.body
+        if isinstance(node, ast.FunctionDef) and node.name == "validate_shot_episodes"
+    )
+    module = ast.Module(body=[fn], type_ignores=[])
+    ast.fix_missing_locations(module)
+    return module
+
+
 def fail_extract(*args, **kwargs):
     raise AssertionError("cached shot should not extract frames")
 
@@ -71,6 +82,22 @@ class CachedShotValidationTest(unittest.TestCase):
                     mp4, _, _, duration = self.run_shot(self.shot(**extra), None)
                 self.assertEqual(mp4, self.out_dir / "shot_2.mp4")
                 self.assertEqual(duration, 0.0)
+
+
+class EpisodeNumberValidationTest(unittest.TestCase):
+    def setUp(self):
+        ns = {}
+        exec(compile(load_validate_shot_episodes(), str(SOURCE), "exec"), ns)
+        self.validate_shot_episodes = ns["validate_shot_episodes"]
+
+    def test_accepts_integer_and_omitted_episodes(self):
+        self.validate_shot_episodes([{"id": "s1"}, {"id": "s2", "episode": 1}, {"id": "s3", "episode": 2}])
+
+    def test_rejects_string_bool_and_mixed_episode_types(self):
+        for bad in ("1", "2", True, False, 0, -1, None):
+            with self.assertRaises(ValueError) as ctx:
+                self.validate_shot_episodes([{"id": "s1", "episode": 1}, {"id": "s2", "episode": bad}])
+            self.assertIn("s2", str(ctx.exception))
 
 
 if __name__ == "__main__":

@@ -175,7 +175,17 @@ def concat_shots(shot_records: list[dict], output_mp4: Path, fps: int = 24):
     ], check=True)
 
 
+def validate_shot_episodes(shots: list[dict]) -> None:
+    """Validate episode numbers before rendering any shot."""
+    for idx, shot in enumerate(shots):
+        sid = shot.get("id", f"<missing_id_{idx}>")
+        ep = shot.get("episode", 1)
+        if isinstance(ep, bool) or not isinstance(ep, int) or ep < 1:
+            raise ValueError(f"[{sid}] episode must be a positive integer, got {ep!r}")
+
+
 # ===== 主执行循环 =====
+validate_shot_episodes(SHOTS)
 t_all = time.time()
 prev_last = None
 results = []
