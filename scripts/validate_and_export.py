@@ -9,9 +9,11 @@ MiniMax-H3 短剧 episodes.json 质检与分镜同步工具
 
 import argparse
 import json
+import math
 import re
 import sys
 from pathlib import Path
+from typing import Optional
 
 REQUIRED_TOP_KEYS = ["project_name", "project_slug", "style_prefix", "video_config", "characters", "shots"]
 REQUIRED_SHOT_KEYS = ["id", "episode", "shot_index", "title", "scene_id", "seed", "use_prev_last_frame", "prompt"]
@@ -20,10 +22,35 @@ PICTURE_REF_LINE = "For the target video, at 0.00 seconds into the target video,
 DIALOGUE_PATTERN = re.compile(r"<d>\s*\[Chinese\]\s*(.*?)\s*</d>", re.DOTALL)
 CJK_PATTERN = re.compile(r"[\u4e00-\u9fff]")
 SPEAKER_PATTERN = re.compile(r"\((S\d+)\)")
+HARD_CJK_PER_SECOND = 4.7
 
 
 def count_cjk(text: str) -> int:
     return len(CJK_PATTERN.findall(text))
+
+
+def is_positive_number(value: object) -> bool:
+    return type(value) in (int, float) and 0 < value < math.inf
+
+
+def checked_duration(frames: float, fps: float, prefix: str, errors: list[str]) -> Optional[float]:
+    valid_fps = is_positive_number(fps)
+    valid_frames = is_positive_number(frames) and int(frames) == frames
+    if not valid_fps:
+        errors.append(f"{prefix}fps 必须为正数")
+    if not valid_frames:
+        errors.append(f"{prefix}video_frames 必须为正整数")
+    if not (valid_fps and valid_frames):
+        return None
+
+    try:
+        seconds = frames / fps
+    except OverflowError:
+        seconds = math.inf
+    if seconds <= 0 or not math.isfinite(seconds * HARD_CJK_PER_SECOND):
+        errors.append(f"{prefix}video_frames / fps 超出可计算台词上限的时长范围")
+        return None
+    return seconds
 
 
 def validate_project(data: dict) -> tuple[list[str], list[str], list[dict]]:
@@ -40,6 +67,10 @@ def validate_project(data: dict) -> tuple[list[str], list[str], list[dict]]:
     vcfg = data["video_config"]
     fps = vcfg.get("fps", 24)
     default_frames = vcfg.get("video_frames", 124)
+    checked_duration(default_frames, fps, "video_config.", errors)
+    if errors:
+        return errors, warnings, rows
+
     width = vcfg.get("width", 864)
     height = vcfg.get("height", 480)
     if width % 16 != 0 or height % 16 != 0:
@@ -77,8 +108,6 @@ def validate_project(data: dict) -> tuple[list[str], list[str], list[dict]]:
         init_img = shot.get("init_image")
         prompt = shot.get("prompt", "")
         scene_id = shot.get("scene_id", "")
-        frames = shot.get("video_frames", default_frames)
-        dur_sec = frames / fps
 
         # 1. 首镜衔接逻辑
         if idx == 0 and use_prev:
@@ -116,9 +145,14 @@ def validate_project(data: dict) -> tuple[list[str], list[str], list[dict]]:
         if (prompt.count("<d>") != len(dialogues)
                 or prompt.count("</d>") != len(dialogues)):
             errors.append(f"[{sid}] 检测到 <d> 标签但格式不符合 <d>[Chinese] ... </d>")
+        dur_sec = checked_duration(
+            shot.get("video_frames", default_frames), shot.get("fps", fps), f"[{sid}] ", errors
+        )
+        if dur_sec is None:
+            continue
         total_cjk = sum(count_cjk(d) for d in dialogues)
         max_recommended = int(round(dur_sec * 3.8))  # ~20 字 / 5.17s
-        hard_limit = int(round(dur_sec * 4.7))       # ~24 字 / 5.17s
+        hard_limit = int(round(dur_sec * HARD_CJK_PER_SECOND))
         if total_cjk > hard_limit:
             errors.append(f"[{sid}] 台词中文共 {total_cjk} 字，超过 {dur_sec:.1f}s 硬上限({hard_limit}字)，极易语速过快或截断")
         elif total_cjk > max_recommended:
@@ -149,13 +183,16 @@ def render_storyboard_md(data: dict) -> str:
     vcfg = data["video_config"]
     fps = vcfg.get("fps", 24)
     default_frames = vcfg.get("video_frames", 124)
+    total_duration = sum(
+        s.get("video_frames", default_frames) / s.get("fps", fps) for s in data["shots"]
+    )
 
     lines = [
         f"# 《{data['project_name']}》逐镜分镜脚本（MiniMax-H3）",
         "",
         f"- **视觉风格**：`{data['style_prefix']}`",
         f"- **视频参数**：`{vcfg.get('width', 864)}x{vcfg.get('height', 480)}` · `{fps} fps` · 默认 `{default_frames}` 帧（约 `{default_frames/fps:.2f}s/镜`）",
-        f"- **总镜头数**：{len(data['shots'])} 镜（预计总成片约 `{sum(s.get('video_frames', default_frames)/fps for s in data['shots']):.1f}s`）",
+        f"- **总镜头数**：{len(data['shots'])} 镜（预计总成片约 `{total_duration:.1f}s`）",
         "",
         "## 分镜总览表",
         "",
