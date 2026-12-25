@@ -163,5 +163,35 @@ class UsePrevLastFrameValidationTest(unittest.TestCase):
         )
 
 
+class OutputNameUniquenessTest(unittest.TestCase):
+    def project_with_ids(self, ids):
+        project = make_project(*[make_prompt() for _ in ids])
+        for shot, sid in zip(project["shots"], ids):
+            shot["id"] = sid
+        return project
+
+    def test_mixed_type_ids_with_same_output_name_are_rejected(self):
+        errors, _, _ = validate_and_export.validate_project(
+            self.project_with_ids([1, "1"])
+        )
+        self.assertTrue(
+            any("1" in e and "'1'" in e and "1.mp4" in e for e in errors),
+            errors,
+        )
+
+    def test_exact_duplicate_ids_are_still_rejected(self):
+        errors, _, _ = validate_and_export.validate_project(
+            self.project_with_ids(["shot_a", "shot_a"])
+        )
+        self.assertTrue(any("shot_a.mp4" in e for e in errors), errors)
+
+    def test_distinct_output_names_are_accepted(self):
+        for ids in (["01", "1"], ["A", "B"], [1, 2]):
+            errors, _, _ = validate_and_export.validate_project(
+                self.project_with_ids(ids)
+            )
+            self.assertEqual(errors, [], ids)
+
+
 if __name__ == "__main__":
     unittest.main()

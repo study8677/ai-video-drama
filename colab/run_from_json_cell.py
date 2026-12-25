@@ -38,6 +38,24 @@ PROJECT_SLUG = project["project_slug"]
 VCFG = project.get("video_config", {})
 SHOTS = project["shots"]
 
+def check_unique_output_names(shots):
+    # Output files are named f"{id}.mp4" etc., so IDs must be unique as
+    # strings: 1 and "1" are distinct JSON values but one output path, and
+    # the second shot would silently reuse the first shot's media.
+    seen = {}
+    for shot in shots:
+        sid = shot["id"]
+        output_name = str(sid)
+        if output_name in seen:
+            raise ValueError(
+                f"镜头 ID {sid!r} 与 {seen[output_name]!r} 冲突: "
+                f"两者生成的输出文件名相同 ({output_name}.mp4 等), 请改名后再运行"
+            )
+        seen[output_name] = sid
+
+
+check_unique_output_names(SHOTS)
+
 OUT_DIR = Path(f"/content/outputs/{PROJECT_SLUG}")
 OUT_DIR.mkdir(parents=True, exist_ok=True)
 
@@ -67,8 +85,12 @@ def run_shot(shot: dict, prev_last_frame: Path | None):
             f"[{sid}] use_prev_last_frame 必须是 JSON 布尔值 true 或 false，当前为 {use_prev!r}"
         )
 
-    force_regen = sid in ONLY_IDS
-    if ONLY_IDS and not force_regen:
+    # Compare IDs as strings, matching check_unique_output_names: 1 and 1.0
+    # are equal as numbers but write distinct files (1.mp4 vs 1.0.mp4), so
+    # ONLY_IDS = [1] must not force-regenerate the 1.0 shot.
+    only_id_keys = {str(only_id) for only_id in ONLY_IDS}
+    force_regen = str(sid) in only_id_keys
+    if only_id_keys and not force_regen:
         assert mp4_path.exists(), f"ONLY_IDS 模式下缺少已有镜头 {mp4_path}，请先跑完全量或补齐前置镜头"
         if not first_png.exists() or not last_png.exists():
             extract_first_last_frames(mp4_path, first_png, last_png)
