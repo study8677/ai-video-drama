@@ -38,6 +38,24 @@ PROJECT_SLUG = project["project_slug"]
 VCFG = project.get("video_config", {})
 SHOTS = project["shots"]
 
+def check_unique_output_names(shots):
+    # Output files are named f"{id}.mp4" etc., so IDs must be unique as
+    # strings: 1 and "1" are distinct JSON values but one output path, and
+    # the second shot would silently reuse the first shot's media.
+    seen = {}
+    for shot in shots:
+        sid = shot["id"]
+        output_name = str(sid)
+        if output_name in seen:
+            raise ValueError(
+                f"镜头 ID {sid!r} 与 {seen[output_name]!r} 冲突: "
+                f"两者生成的输出文件名相同 ({output_name}.mp4 等), 请改名后再运行"
+            )
+        seen[output_name] = sid
+
+
+check_unique_output_names(SHOTS)
+
 OUT_DIR = Path(f"/content/outputs/{PROJECT_SLUG}")
 OUT_DIR.mkdir(parents=True, exist_ok=True)
 

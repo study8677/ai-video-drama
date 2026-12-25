@@ -54,7 +54,9 @@ def validate_project(data: dict) -> tuple[list[str], list[str], list[dict]]:
         errors.append("shots 列表不能为空")
         return errors, warnings, rows
 
-    seen_ids = set()
+    # Output files are named f"{id}.mp4" etc., so IDs must be unique as
+    # strings: 1 and "1" are distinct JSON values but one output path.
+    seen_output_names: dict[str, object] = {}
     prev_scene = None
 
     for idx, shot in enumerate(shots):
@@ -63,9 +65,14 @@ def validate_project(data: dict) -> tuple[list[str], list[str], list[dict]]:
             if k not in shot:
                 errors.append(f"[{sid}] 缺少必填字段: {k}")
 
-        if sid in seen_ids:
-            errors.append(f"[{sid}] 镜头 ID 重复")
-        seen_ids.add(sid)
+        output_name = str(sid)
+        if output_name in seen_output_names:
+            errors.append(
+                f"[{sid}] 镜头 ID {sid!r} 与 {seen_output_names[output_name]!r} 冲突: "
+                f"两者生成的输出文件名相同 ({output_name}.mp4 等), 会覆盖或复用同一镜头输出, 请改名"
+            )
+        else:
+            seen_output_names[output_name] = sid
 
         raw_use_prev = shot.get("use_prev_last_frame", False)
         if not isinstance(raw_use_prev, bool):

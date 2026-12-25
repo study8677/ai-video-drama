@@ -73,5 +73,33 @@ class CachedShotValidationTest(unittest.TestCase):
                 self.assertEqual(duration, 0.0)
 
 
+def load_check_unique_output_names():
+    tree = ast.parse(SOURCE.read_text(encoding="utf-8"))
+    function = next(
+        node for node in tree.body
+        if isinstance(node, ast.FunctionDef)
+        and node.name == "check_unique_output_names"
+    )
+    module = ast.Module(body=[function], type_ignores=[])
+    ast.fix_missing_locations(module)
+    namespace = {}
+    exec(compile(module, str(SOURCE), "exec"), namespace)
+    return namespace["check_unique_output_names"]
+
+
+class OutputNameUniquenessTest(unittest.TestCase):
+    def setUp(self):
+        self.check = load_check_unique_output_names()
+
+    def test_mixed_type_ids_with_same_output_name_are_rejected(self):
+        with self.assertRaises(ValueError) as caught:
+            self.check([{"id": 1}, {"id": "1"}])
+        self.assertIn("1.mp4", str(caught.exception))
+
+    def test_distinct_output_names_are_accepted(self):
+        for ids in (["01", "1"], ["A", "B"], [1, 2]):
+            self.check([{"id": sid} for sid in ids])
+
+
 if __name__ == "__main__":
     unittest.main()
