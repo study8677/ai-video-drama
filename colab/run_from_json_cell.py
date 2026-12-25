@@ -85,8 +85,12 @@ def run_shot(shot: dict, prev_last_frame: Path | None):
             f"[{sid}] use_prev_last_frame 必须是 JSON 布尔值 true 或 false，当前为 {use_prev!r}"
         )
 
-    force_regen = sid in ONLY_IDS
-    if ONLY_IDS and not force_regen:
+    # Compare IDs as strings, matching check_unique_output_names: 1 and 1.0
+    # are equal as numbers but write distinct files (1.mp4 vs 1.0.mp4), so
+    # ONLY_IDS = [1] must not force-regenerate the 1.0 shot.
+    only_id_keys = {str(only_id) for only_id in ONLY_IDS}
+    force_regen = str(sid) in only_id_keys
+    if only_id_keys and not force_regen:
         assert mp4_path.exists(), f"ONLY_IDS 模式下缺少已有镜头 {mp4_path}，请先跑完全量或补齐前置镜头"
         if not first_png.exists() or not last_png.exists():
             extract_first_last_frames(mp4_path, first_png, last_png)

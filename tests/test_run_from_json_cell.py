@@ -62,6 +62,17 @@ class CachedShotValidationTest(unittest.TestCase):
             with self.assertRaises(ValueError):
                 self.run_shot(self.shot(use_prev_last_frame="false"), None)
 
+    def test_only_ids_selection_compares_ids_as_strings(self):
+        # 1 and 1.0 write distinct files, so ONLY_IDS = [1] selects only the
+        # integer shot; the cached 1.0 shot takes the reuse branch.
+        for name in ("1.0.mp4", "1.0_first.png", "1.0_last.png"):
+            (self.out_dir / name).write_bytes(b"0" * 20_000)
+        self.namespace["ONLY_IDS"] = [1]
+        with redirect_stdout(io.StringIO()):
+            mp4, _, _, duration = self.run_shot(self.shot(id=1.0), None)
+        self.assertEqual(mp4, self.out_dir / "1.0.mp4")
+        self.assertEqual(duration, 0.0)
+
     def test_cached_shot_accepts_boolean_and_omitted_values(self):
         for only_ids, skip_existing in ((["shot_1"], False), ([], True)):
             self.namespace["ONLY_IDS"] = only_ids
