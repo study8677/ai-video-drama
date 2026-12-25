@@ -107,7 +107,8 @@ def validate_project(data: dict) -> tuple[list[str], list[str], list[dict]]:
 
         # 5. 中文台词标签与字数检查
         dialogues = DIALOGUE_PATTERN.findall(prompt)
-        if "<d>" in prompt and not dialogues:
+        if (prompt.count("<d>") != len(dialogues)
+                or prompt.count("</d>") != len(dialogues)):
             errors.append(f"[{sid}] 检测到 <d> 标签但格式不符合 <d>[Chinese] ... </d>")
         total_cjk = sum(count_cjk(d) for d in dialogues)
         max_recommended = int(round(dur_sec * 3.8))  # ~20 字 / 5.17s
