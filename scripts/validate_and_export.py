@@ -73,6 +73,12 @@ def validate_project(data: dict) -> tuple[list[str], list[str], list[dict]]:
                 f"[{sid}] use_prev_last_frame 必须是 JSON 布尔值 true 或 false，当前为 {raw_use_prev!r}"
             )
             raw_use_prev = False
+        if "episode" in shot:
+            raw_ep = shot["episode"]
+            if isinstance(raw_ep, bool) or not isinstance(raw_ep, int) or raw_ep < 1:
+                errors.append(
+                    f"[{sid}] episode 必须是正整数，当前为 {raw_ep!r}"
+                )
         use_prev = raw_use_prev
         init_img = shot.get("init_image")
         prompt = shot.get("prompt", "")
