@@ -129,5 +129,39 @@ class MalformedDialogueTest(unittest.TestCase):
             self.assertIn("[Shot 1]", md_path.read_text(encoding="utf-8"))
 
 
+class UsePrevLastFrameValidationTest(unittest.TestCase):
+    def test_boolean_values_are_accepted(self):
+        for value in (True, False):
+            followup = make_prompt()
+            if value:
+                followup = (
+                    "For the target video, at 0.00 seconds into the target video, <Picture 1> "
+                    "(from [Shot 1]) is fully referenced.\n" + followup
+                )
+            project = make_project(make_prompt(), followup)
+            project["shots"][1]["use_prev_last_frame"] = value
+            errors, _, _ = validate_and_export.validate_project(project)
+            self.assertEqual(errors, [])
+
+    def test_non_boolean_values_are_rejected(self):
+        for value in ("false", "true", "", 0, 1, None, [], {}):
+            project = make_project(make_prompt())
+            project["shots"][0]["use_prev_last_frame"] = value
+            errors, _, _ = validate_and_export.validate_project(project)
+            self.assertTrue(
+                any("shot_1" in e and "use_prev_last_frame" in e for e in errors),
+                (value, errors),
+            )
+
+    def test_omitted_field_still_reports_missing_required_key(self):
+        project = make_project(make_prompt())
+        del project["shots"][0]["use_prev_last_frame"]
+        errors, _, _ = validate_and_export.validate_project(project)
+        self.assertTrue(
+            any("use_prev_last_frame" in e and "缺少必填字段" in e for e in errors),
+            errors,
+        )
+
+
 if __name__ == "__main__":
     unittest.main()
