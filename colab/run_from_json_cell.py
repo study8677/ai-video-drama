@@ -106,8 +106,14 @@ def run_shot(shot: dict, prev_last_frame: Path | None):
         "-v",
     ]
 
+    use_prev = shot.get("use_prev_last_frame", False)
+    if not isinstance(use_prev, bool):
+        raise ValueError(
+            f"[{sid}] use_prev_last_frame 必须是 JSON 布尔值 true 或 false，当前为 {use_prev!r}"
+        )
+
     ref_img = None
-    if shot.get("use_prev_last_frame") and prev_last_frame is not None:
+    if use_prev and prev_last_frame is not None:
         ref_img = prev_last_frame
     elif shot.get("init_image"):
         ref_img = Path(shot["init_image"])

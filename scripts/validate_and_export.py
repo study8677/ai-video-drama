@@ -67,7 +67,13 @@ def validate_project(data: dict) -> tuple[list[str], list[str], list[dict]]:
             errors.append(f"[{sid}] 镜头 ID 重复")
         seen_ids.add(sid)
 
-        use_prev = bool(shot.get("use_prev_last_frame", False))
+        raw_use_prev = shot.get("use_prev_last_frame", False)
+        if not isinstance(raw_use_prev, bool):
+            errors.append(
+                f"[{sid}] use_prev_last_frame 必须是 JSON 布尔值 true 或 false，当前为 {raw_use_prev!r}"
+            )
+            raw_use_prev = False
+        use_prev = raw_use_prev
         init_img = shot.get("init_image")
         prompt = shot.get("prompt", "")
         scene_id = shot.get("scene_id", "")
