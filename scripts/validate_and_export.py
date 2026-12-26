@@ -8,6 +8,7 @@ MiniMax-H3 短剧 episodes.json 质检与分镜同步工具
 """
 
 import argparse
+import html
 import json
 import re
 import sys
@@ -145,6 +146,39 @@ def validate_project(data: dict) -> tuple[list[str], list[str], list[dict]]:
     return errors, warnings, rows
 
 
+def _normalize_md_table_cell(value: object) -> str:
+    text = str(value).replace("\r\n", "\n").replace("\r", "\n")
+    parts = [part.strip() for part in text.split("\n") if part.strip()]
+    return " / ".join(parts)
+
+
+def _escape_md_table_cell(value: object) -> str:
+    joined = _normalize_md_table_cell(value)
+    # Double any backslashes immediately before '|' so GFM keeps the pipe escaped.
+    return re.sub(r"(\\*)\|", lambda m: m.group(1) * 2 + r"\|", joined)
+
+
+def _format_md_code_cell(value: object) -> str:
+    joined = _normalize_md_table_cell(value)
+    if r"\|" in joined:
+        # Backtick code spans cannot preserve a literal backslash immediately before '|'
+        # in GFM tables (table unescaping strips one '\' before '|' while code spans keep
+        # remaining backslashes literal). Use an HTML <code> element with entities instead.
+        escaped = (
+            html.escape(joined, quote=False)
+            .replace("\\", "&#92;")
+            .replace("|", "&#124;")
+            .replace("`", "&#96;")
+            .replace("*", "&#42;")
+            .replace("_", "&#95;")
+            .replace("~", "&#126;")
+            .replace("[", "&#91;")
+            .replace("]", "&#93;")
+        )
+        return f"<code>{escaped}</code>"
+    return f"`{joined.replace('|', r'\|')}`"
+
+
 def render_storyboard_md(data: dict) -> str:
     vcfg = data["video_config"]
     fps = vcfg.get("fps", 24)
@@ -167,7 +201,12 @@ def render_storyboard_md(data: dict) -> str:
         mode = "I2VA(尾帧衔接)" if s.get("use_prev_last_frame") else ("I2VA(指定首图)" if s.get("init_image") else "T2VA(新场开镜)")
         sp = ",".join(sorted(set(SPEAKER_PATTERN.findall(s.get("prompt", ""))))) or "-"
         dlg = s.get("dialogue_zh") or " / ".join(DIALOGUE_PATTERN.findall(s.get("prompt", ""))) or "（无台词）"
-        lines.append(f"| `{s['id']}` | {s['title']} | `{s.get('scene_id', '-')}` | {mode} | `{s['seed']}` | {sp} | {dlg} |")
+        lines.append(
+            f"| {_format_md_code_cell(s['id'])} | {_escape_md_table_cell(s['title'])} | "
+            f"{_format_md_code_cell(s.get('scene_id', '-'))} | {mode} | "
+            f"{_format_md_code_cell(s['seed'])} | {_escape_md_table_cell(sp)} | "
+            f"{_escape_md_table_cell(dlg)} |"
+        )
 
     lines.extend(["", "---", ""])
 
