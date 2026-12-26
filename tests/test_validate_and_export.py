@@ -61,6 +61,41 @@ def make_project(*prompts):
     }
 
 
+class ShotDimensionsTest(unittest.TestCase):
+    def test_one_axis_overrides_only_warn_for_affected_shot(self):
+        for override, resolution in (({"width": 865}, "865x480"), ({"height": 481}, "864x481")):
+            with self.subTest(override=override):
+                data = make_project(make_prompt(), make_prompt())
+                data["shots"][1].update(override)
+                errors, warnings, _ = validate_and_export.validate_project(data)
+                self.assertFalse(errors)
+                self.assertEqual(len(warnings), 1)
+                self.assertIn("[shot_2]", warnings[0])
+                self.assertIn(resolution, warnings[0])
+
+    def test_portrait_override_replaces_misaligned_defaults(self):
+        data = make_project(make_prompt(), make_prompt())
+        data["video_config"].update(width=865, height=481)
+        data["shots"][1].update(width=480, height=864)
+        errors, warnings, _ = validate_and_export.validate_project(data)
+        self.assertFalse(errors)
+        self.assertEqual(len(warnings), 1)
+        self.assertIn("[shot_1]", warnings[0])
+        self.assertIn("865x481", warnings[0])
+
+    def test_invalid_dimensions_are_reported_before_alignment(self):
+        for value in (0, -16, 16.5, True, "864", None):
+            with self.subTest(value=value):
+                data = make_project(make_prompt(), make_prompt())
+                data["video_config"]["width"] = value
+                data["shots"][1].update(width=864, height=value)
+                errors, warnings, _ = validate_and_export.validate_project(data)
+                self.assertFalse(warnings)
+                self.assertEqual(len(errors), 2)
+                self.assertIn("[shot_1] width", errors[0])
+                self.assertIn("[shot_2] height", errors[1])
+
+
 class MalformedDialogueTest(unittest.TestCase):
     def test_malformed_block_alone_is_rejected(self):
         for block in (MALFORMED_NO_CLOSE, MALFORMED_NO_LANG):
