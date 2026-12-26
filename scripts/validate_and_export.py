@@ -40,10 +40,8 @@ def validate_project(data: dict) -> tuple[list[str], list[str], list[dict]]:
     vcfg = data["video_config"]
     fps = vcfg.get("fps", 24)
     default_frames = vcfg.get("video_frames", 124)
-    width = vcfg.get("width", 864)
-    height = vcfg.get("height", 480)
-    if width % 16 != 0 or height % 16 != 0:
-        warnings.append(f"分辨率 {width}x{height} 不是 16 的倍数，可能影响部分模型对齐")
+    default_width = vcfg.get("width", 864)
+    default_height = vcfg.get("height", 480)
 
     char_codes = {c.get("code") for c in data.get("characters", []) if c.get("code")}
     if not char_codes:
@@ -66,6 +64,16 @@ def validate_project(data: dict) -> tuple[list[str], list[str], list[dict]]:
         if sid in seen_ids:
             errors.append(f"[{sid}] 镜头 ID 重复")
         seen_ids.add(sid)
+
+        width = shot.get("width", default_width)
+        height = shot.get("height", default_height)
+        valid_dimensions = True
+        for key, value in (("width", width), ("height", height)):
+            if type(value) is not int or value <= 0:
+                valid_dimensions = False
+                errors.append(f"[{sid}] {key} 必须是正整数，当前为 {value!r}")
+        if valid_dimensions and (width % 16 or height % 16):
+            warnings.append(f"[{sid}] 分辨率 {width}x{height} 不是 16 的倍数，可能影响部分模型对齐")
 
         raw_use_prev = shot.get("use_prev_last_frame", False)
         if not isinstance(raw_use_prev, bool):
