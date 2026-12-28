@@ -105,7 +105,7 @@ done
 - ✅ MiniMax-H3 三段式段落完整（`integrated_multimodal_description` / `overall_soundscape` / `non_diegetic_music`）
 - ✅ `use_prev_last_frame` 开关与 `<Picture 1>` 首帧引用指令双向对齐、跨场景切换防残留警告
 - ✅ `<d>[Chinese] ... </d>` 中文字数时长门禁（按 5.17s 推荐 ≤ 20 字、硬上限 24 字，防止语速崩坏）
-- ✅ 角色代号 `(S1/S2/S3)` 与资产表一致、分辨率为 16 倍数
+- ✅ 角色代号 `(S1/S2/S3)` 与资产表一致、每个镜头的有效分辨率（应用单镜 `width`/`height` 覆盖后）为 16 的倍数
 
 ### 第 3 步：Colab A100 一键批量生成与无缝拼接
 

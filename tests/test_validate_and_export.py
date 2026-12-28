@@ -163,5 +163,68 @@ class UsePrevLastFrameValidationTest(unittest.TestCase):
         )
 
 
+class ResolutionValidationTest(unittest.TestCase):
+    def test_inherited_global_non_multiple_warns_for_each_shot(self):
+        project = make_project(make_prompt(), make_prompt())
+        project["video_config"]["width"] = 865
+        errors, warnings, _ = validate_and_export.validate_project(project)
+        self.assertEqual(errors, [])
+        self.assertEqual(len(warnings), 2)
+        for sid, warning in zip(("shot_1", "shot_2"), warnings):
+            self.assertIn(sid, warning)
+            self.assertIn("865x480", warning)
+            self.assertIn("\u4e0d\u662f 16 \u7684\u500d\u6570", warning)
+
+    def test_one_axis_overrides_use_inherited_other_axis(self):
+        project = make_project(make_prompt(), make_prompt())
+        project["shots"][0]["width"] = 865
+        project["shots"][1]["height"] = 481
+        errors, warnings, _ = validate_and_export.validate_project(project)
+        self.assertEqual(errors, [])
+        self.assertEqual(len(warnings), 2)
+        self.assertIn("shot_1", warnings[0])
+        self.assertIn("865x480", warnings[0])
+        self.assertIn("shot_2", warnings[1])
+        self.assertIn("864x481", warnings[1])
+
+    def test_valid_portrait_override_has_no_resolution_diagnostic(self):
+        project = make_project(make_prompt())
+        project["shots"][0]["width"] = 480
+        project["shots"][0]["height"] = 864
+        errors, warnings, _ = validate_and_export.validate_project(project)
+        self.assertEqual(errors, [])
+        self.assertEqual(warnings, [])
+
+    def test_valid_one_axis_override_uses_inherited_other_axis(self):
+        project = make_project(make_prompt())
+        project["shots"][0]["width"] = 480
+        errors, warnings, _ = validate_and_export.validate_project(project)
+        self.assertEqual(errors, [])
+        self.assertEqual(warnings, [])
+
+    def test_invalid_shot_numeric_overrides_report_shot_and_field(self):
+        for field in ("width", "height"):
+            for value in (0, -16, "480", None, True, 864.5):
+                with self.subTest(field=field, value=value):
+                    project = make_project(make_prompt())
+                    project["shots"][0][field] = value
+                    errors, warnings, _ = validate_and_export.validate_project(project)
+                    self.assertTrue(
+                        any("shot_1" in e and field in e and "\u6b63\u6574\u6570" in e for e in errors),
+                        errors,
+                    )
+                    self.assertFalse(any("16 \u7684\u500d\u6570" in w for w in warnings), warnings)
+
+    def test_invalid_inherited_global_value_reports_shot(self):
+        project = make_project(make_prompt())
+        project["video_config"]["width"] = "864"
+        errors, warnings, _ = validate_and_export.validate_project(project)
+        self.assertTrue(
+            any("shot_1" in e and "width" in e and "\u6b63\u6574\u6570" in e for e in errors),
+            errors,
+        )
+        self.assertFalse(any("16 \u7684\u500d\u6570" in w for w in warnings), warnings)
+
+
 if __name__ == "__main__":
     unittest.main()
