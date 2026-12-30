@@ -200,8 +200,15 @@ def main():
         print(f"❌ 找不到文件: {args.json_path}", file=sys.stderr)
         sys.exit(1)
 
-    with args.json_path.open("r", encoding="utf-8") as f:
-        data = json.load(f)
+    try:
+        with args.json_path.open("r", encoding="utf-8") as f:
+            data = json.load(f)
+    except json.JSONDecodeError as exc:
+        print(
+            f"❌ JSON 格式错误: {args.json_path}（第 {exc.lineno} 行，第 {exc.colno} 列）: {exc.msg}",
+            file=sys.stderr,
+        )
+        sys.exit(1)
 
     errors, warnings, rows = validate_project(data)
 
