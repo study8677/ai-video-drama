@@ -38,6 +38,19 @@ PROJECT_SLUG = project["project_slug"]
 VCFG = project.get("video_config", {})
 SHOTS = project["shots"]
 
+
+def resolve_steps(shot: dict, video_config: dict) -> int:
+    """按镜头、视频配置、默认值的顺序解析采样步数，并拒绝非法值。"""
+    steps = shot.get("steps", video_config.get("steps", 20))
+    if not isinstance(steps, int) or isinstance(steps, bool) or steps <= 0:
+        raise ValueError(f"[{shot['id']}] steps 必须是正整数，当前为 {steps!r}")
+    return steps
+
+
+# 在创建输出或启动任何渲染任务前检查所有镜头，避免后续镜头报错浪费算力。
+for shot in SHOTS:
+    resolve_steps(shot, VCFG)
+
 OUT_DIR = Path(f"/content/outputs/{PROJECT_SLUG}")
 OUT_DIR.mkdir(parents=True, exist_ok=True)
 
@@ -67,6 +80,7 @@ def run_shot(shot: dict, prev_last_frame: Path | None):
             f"[{sid}] use_prev_last_frame 必须是 JSON 布尔值 true 或 false，当前为 {use_prev!r}"
         )
 
+    steps = str(resolve_steps(shot, VCFG))
     force_regen = sid in ONLY_IDS
     if ONLY_IDS and not force_regen:
         assert mp4_path.exists(), f"ONLY_IDS 模式下缺少已有镜头 {mp4_path}，请先跑完全量或补齐前置镜头"
@@ -85,7 +99,6 @@ def run_shot(shot: dict, prev_last_frame: Path | None):
     height = str(shot.get("height", VCFG.get("height", 480)))
     fps = str(shot.get("fps", VCFG.get("fps", 24)))
     frames = str(shot.get("video_frames", VCFG.get("video_frames", 124)))
-    steps = str(shot.get("steps", VCFG.get("steps", 20)))
     cfg_scale = str(shot.get("cfg_scale", VCFG.get("cfg_scale", 1.0)))
     sampler = str(shot.get("sampling_method", VCFG.get("sampling_method", "euler")))
 

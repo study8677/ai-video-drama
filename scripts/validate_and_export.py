@@ -80,6 +80,11 @@ def validate_project(data: dict) -> tuple[list[str], list[str], list[dict]]:
         frames = shot.get("video_frames", default_frames)
         dur_sec = frames / fps
 
+        # 与 Colab 渲染器保持相同优先级：镜头 > 视频配置 > 默认 20。
+        steps = shot.get("steps", vcfg.get("steps", 20))
+        if not isinstance(steps, int) or isinstance(steps, bool) or steps <= 0:
+            errors.append(f"[{sid}] steps 必须是正整数，当前为 {steps!r}")
+
         # 1. 首镜衔接逻辑
         if idx == 0 and use_prev:
             errors.append(f"[{sid}] 第 1 个镜头不能设置 use_prev_last_frame=true")

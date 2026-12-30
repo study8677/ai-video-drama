@@ -163,5 +163,57 @@ class UsePrevLastFrameValidationTest(unittest.TestCase):
         )
 
 
+class SamplingStepsValidationTest(unittest.TestCase):
+    def test_default_global_and_shot_override_are_accepted(self):
+        project = make_project(make_prompt())
+        errors, warnings, _ = validate_and_export.validate_project(project)
+        self.assertEqual((errors, warnings), ([], []))
+
+        project["video_config"]["steps"] = 32
+        errors, warnings, _ = validate_and_export.validate_project(project)
+        self.assertEqual((errors, warnings), ([], []))
+
+        project["video_config"]["steps"] = None
+        project["shots"][0]["steps"] = 1
+        errors, warnings, _ = validate_and_export.validate_project(project)
+        self.assertEqual((errors, warnings), ([], []))
+
+    def test_invalid_effective_steps_are_rejected_at_both_levels(self):
+        for level in ("global", "shot"):
+            for value in (None, True, False, 0, -1, 1.5, 2.0, "20", [], {}):
+                with self.subTest(level=level, value=value):
+                    project = make_project(make_prompt())
+                    project["video_config"]["steps"] = 20
+                    target = project["video_config"] if level == "global" else project["shots"][0]
+                    target["steps"] = value
+                    errors, _, _ = validate_and_export.validate_project(project)
+                    self.assertTrue(
+                        any("shot_1" in error and "steps" in error for error in errors),
+                        errors,
+                    )
+
+    def test_only_shots_using_invalid_global_steps_are_rejected(self):
+        project = make_project(make_prompt(), make_prompt())
+        project["video_config"]["steps"] = 0
+        project["shots"][0]["steps"] = 32
+        errors, _, _ = validate_and_export.validate_project(project)
+        self.assertFalse(any("shot_1" in error for error in errors), errors)
+        self.assertTrue(any("shot_2" in error and "steps" in error for error in errors), errors)
+
+    def test_main_refuses_markdown_sync_on_invalid_steps(self):
+        with tempfile.TemporaryDirectory() as td:
+            json_path = Path(td) / "episodes.json"
+            md_path = Path(td) / "03_分镜脚本.md"
+            project = make_project(make_prompt())
+            project["shots"][0]["steps"] = False
+            json_path.write_text(json.dumps(project), encoding="utf-8")
+            argv = [str(SCRIPT), str(json_path), "--sync-md"]
+            with mock.patch.object(sys, "argv", argv), redirect_stdout(io.StringIO()):
+                with self.assertRaises(SystemExit) as ctx:
+                    validate_and_export.main()
+            self.assertEqual(ctx.exception.code, 1)
+            self.assertFalse(md_path.exists())
+
+
 if __name__ == "__main__":
     unittest.main()
