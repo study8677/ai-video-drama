@@ -163,5 +163,57 @@ class UsePrevLastFrameValidationTest(unittest.TestCase):
         )
 
 
+class PromptTypeValidationTest(unittest.TestCase):
+    def test_non_string_prompts_report_error_and_continue_other_checks(self):
+        project = make_project(
+            make_prompt(), None, 17, True, [], {}, make_prompt(VALID_TWO),
+            make_prompt(MALFORMED_NO_CLOSE),
+        )
+
+        errors, warnings, rows = validate_and_export.validate_project(project)
+
+        type_errors = [error for error in errors if "prompt 必须是文本字符串" in error]
+        self.assertEqual(
+            [error.split("]")[0].lstrip("[") for error in type_errors],
+            ["shot_2", "shot_3", "shot_4", "shot_5", "shot_6"],
+        )
+        # A bad type gives one error, not a list of missing sections too.
+        self.assertEqual(
+            [error for error in errors if "shot_2" in error], type_errors[:1]
+        )
+        self.assertFalse(
+            [error for error in errors if "shot_1" in error or "shot_7" in error]
+        )
+        project["shots"][1].pop("title")
+        errors, warnings, rows = validate_and_export.validate_project(project)
+        self.assertTrue(
+            any("shot_2" in error and "缺少必填字段: title" in error
+                for error in errors),
+            errors,
+        )
+        self.assertTrue(any("shot_8" in error for error in errors), errors)
+        self.assertEqual(len(rows), 8)
+        self.assertEqual(rows[6]["cjk"], 2)
+        self.assertEqual(rows[7]["cjk"], 0)
+        self.assertIsInstance(warnings, list)
+
+    def test_main_preserves_markdown_on_non_string_prompt(self):
+        with tempfile.TemporaryDirectory() as td:
+            json_path = Path(td) / "episodes.json"
+            md_path = Path(td) / "03_分镜脚本.md"
+            original_md = "existing storyboard\n"
+            md_path.write_text(original_md, encoding="utf-8")
+            data = make_project(make_prompt())
+            data["shots"][0]["prompt"] = None
+            json_path.write_text(json.dumps(data), encoding="utf-8")
+            argv = [str(SCRIPT), str(json_path), "--sync-md"]
+            with mock.patch.object(sys, "argv", argv), \
+                    redirect_stdout(io.StringIO()):
+                with self.assertRaises(SystemExit) as ctx:
+                    validate_and_export.main()
+            self.assertEqual(ctx.exception.code, 1)
+            self.assertEqual(md_path.read_text(encoding="utf-8"), original_md)
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -76,6 +76,9 @@ def validate_project(data: dict) -> tuple[list[str], list[str], list[dict]]:
         use_prev = raw_use_prev
         init_img = shot.get("init_image")
         prompt = shot.get("prompt", "")
+        prompt_is_text = isinstance(prompt, str)
+        if not prompt_is_text:
+            errors.append(f"[{sid}] prompt 必须是文本字符串，当前为 {prompt!r}")
         scene_id = shot.get("scene_id", "")
         frames = shot.get("video_frames", default_frames)
         dur_sec = frames / fps
@@ -92,28 +95,29 @@ def validate_project(data: dict) -> tuple[list[str], list[str], list[dict]]:
         prev_scene = scene_id
 
         # 3. <Picture 1> 声明一致性
-        has_pic_ref = "<Picture 1>" in prompt
+        has_pic_ref = prompt_is_text and "<Picture 1>" in prompt
         expects_pic = use_prev or bool(init_img)
-        if expects_pic and not has_pic_ref:
+        if prompt_is_text and expects_pic and not has_pic_ref:
             errors.append(
                 f"[{sid}] 启用了首帧参考(use_prev_last_frame={use_prev}, init_image={init_img})，但 prompt 中缺少 <Picture 1> 参考声明"
             )
-        if expects_pic and not prompt.lstrip().startswith("For the target video, at 0.00 seconds into the target video, <Picture 1>"):
+        if prompt_is_text and expects_pic and not prompt.lstrip().startswith("For the target video, at 0.00 seconds into the target video, <Picture 1>"):
             warnings.append(f"[{sid}] 建议将标准首帧声明放在 prompt 第一行: {PICTURE_REF_LINE}")
-        if not expects_pic and has_pic_ref:
+        if prompt_is_text and not expects_pic and has_pic_ref:
             errors.append(f"[{sid}] 未启用首帧参考，但 prompt 中出现了 <Picture 1>，会误导模型")
 
         # 4. MiniMax-H3 三段式结构检查
-        for section in ("integrated_multimodal_description:", "overall_soundscape:", "non_diegetic_music:"):
-            if section not in prompt:
-                errors.append(f"[{sid}] prompt 缺少 MiniMax-H3 必备段落: {section}")
+        if prompt_is_text:
+            for section in ("integrated_multimodal_description:", "overall_soundscape:", "non_diegetic_music:"):
+                if section not in prompt:
+                    errors.append(f"[{sid}] prompt 缺少 MiniMax-H3 必备段落: {section}")
 
-        if "[Shot 1]" not in prompt:
+        if prompt_is_text and "[Shot 1]" not in prompt:
             warnings.append(f"[{sid}] 建议在 integrated_multimodal_description: 后保留 [Shot 1] 标记")
 
         # 5. 中文台词标签与字数检查
-        dialogues = DIALOGUE_PATTERN.findall(prompt)
-        if (prompt.count("<d>") != len(dialogues)
+        dialogues = DIALOGUE_PATTERN.findall(prompt) if prompt_is_text else []
+        if prompt_is_text and (prompt.count("<d>") != len(dialogues)
                 or prompt.count("</d>") != len(dialogues)):
             errors.append(f"[{sid}] 检测到 <d> 标签但格式不符合 <d>[Chinese] ... </d>")
         total_cjk = sum(count_cjk(d) for d in dialogues)
@@ -125,7 +129,7 @@ def validate_project(data: dict) -> tuple[list[str], list[str], list[dict]]:
             warnings.append(f"[{sid}] 台词中文共 {total_cjk} 字，略高于推荐值({max_recommended}字)，建议精简以留出表演气口")
 
         # 6. 角色代号一致性检查
-        used_speakers = sorted(set(SPEAKER_PATTERN.findall(prompt)))
+        used_speakers = sorted(set(SPEAKER_PATTERN.findall(prompt))) if prompt_is_text else []
         for sp in used_speakers:
             if char_codes and sp not in char_codes:
                 warnings.append(f"[{sid}] prompt 中使用了未在 characters 定义的角色代号: {sp}")
