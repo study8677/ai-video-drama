@@ -4,7 +4,7 @@ import json
 import sys
 import tempfile
 import unittest
-from contextlib import redirect_stdout
+from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
 from unittest import mock
 
@@ -59,6 +59,63 @@ def make_project(*prompts):
             for i, prompt in enumerate(prompts, start=1)
         ],
     }
+
+
+class JsonSyntaxDiagnosticTest(unittest.TestCase):
+    def test_malformed_json_reports_location_and_preserves_storyboard(self):
+        for document in ('{\n  "shots": [', '{\n  "shots": [],\n}'):
+            with self.subTest(document=document):
+                with tempfile.TemporaryDirectory() as td:
+                    json_path = Path(td) / "episodes.json"
+                    md_path = Path(td) / "03_分镜脚本.md"
+                    original = "existing storyboard\n"
+                    md_path.write_text(original, encoding="utf-8")
+                    json_path.write_text(document, encoding="utf-8")
+                    with self.assertRaises(json.JSONDecodeError) as parse:
+                        json.loads(document)
+                    err = parse.exception
+                    argv = [str(SCRIPT), str(json_path), "--sync-md"]
+                    stdout, stderr = io.StringIO(), io.StringIO()
+                    with mock.patch.object(sys, "argv", argv), \
+                            redirect_stdout(stdout), redirect_stderr(stderr):
+                        with self.assertRaises(SystemExit) as ctx:
+                            validate_and_export.main()
+                    self.assertEqual(ctx.exception.code, 1)
+                    diagnostic = stderr.getvalue()
+                    self.assertIn(str(json_path), diagnostic)
+                    self.assertIn(f"第 {err.lineno} 行，第 {err.colno} 列", diagnostic)
+                    self.assertIn(err.msg, diagnostic)
+                    self.assertNotIn("Traceback", diagnostic)
+                    self.assertEqual(stdout.getvalue(), "")
+                    self.assertEqual(md_path.read_text(encoding="utf-8"), original)
+
+    def test_missing_json_reports_file_not_found(self):
+        with tempfile.TemporaryDirectory() as td:
+            json_path = Path(td) / "episodes.json"
+            stderr = io.StringIO()
+            with mock.patch.object(sys, "argv", [str(SCRIPT), str(json_path)]), \
+                    redirect_stderr(stderr):
+                with self.assertRaises(SystemExit) as ctx:
+                    validate_and_export.main()
+            self.assertEqual(ctx.exception.code, 1)
+            self.assertIn(f"找不到文件: {json_path}", stderr.getvalue())
+
+    def test_valid_json_still_synchronizes_storyboard(self):
+        with tempfile.TemporaryDirectory() as td:
+            json_path = Path(td) / "episodes.json"
+            md_path = Path(td) / "03_分镜脚本.md"
+            json_path.write_text(
+                json.dumps(make_project(make_prompt(VALID_TWO))), encoding="utf-8"
+            )
+            md_path.write_text("existing storyboard\n", encoding="utf-8")
+            stdout, stderr = io.StringIO(), io.StringIO()
+            argv = [str(SCRIPT), str(json_path), "--sync-md"]
+            with mock.patch.object(sys, "argv", argv), \
+                    redirect_stdout(stdout), redirect_stderr(stderr):
+                validate_and_export.main()
+            self.assertEqual(stderr.getvalue(), "")
+            self.assertIn("质检全部通过", stdout.getvalue())
+            self.assertIn("[Shot 1]", md_path.read_text(encoding="utf-8"))
 
 
 class MalformedDialogueTest(unittest.TestCase):
