@@ -54,6 +54,41 @@ def extract_first_last_frames(mp4_path: Path, first_png: Path, last_png: Path):
     assert last_png.exists(), f"Failed to extract last frame for {mp4_path}"
 
 
+def reusable_shot_mp4(out_dir: Path, shot_id: str) -> Path:
+    return Path(out_dir) / f"{shot_id}.mp4"
+
+
+def missing_reusable_shots(shots, only_ids, out_dir, exists):
+    """Return unselected shots whose reusable MP4 is missing.
+
+    Cached first/last frames are not required when the MP4 is present.
+    An empty selection is a full render, so nothing is required up front.
+    """
+    if not only_ids:
+        return []
+    selected = set(only_ids)
+    missing = []
+    for shot in shots:
+        shot_id = shot["id"]
+        if shot_id in selected:
+            continue
+        mp4_path = reusable_shot_mp4(out_dir, shot_id)
+        if not exists(mp4_path):
+            missing.append((shot_id, mp4_path))
+    return missing
+
+
+def preflight_targeted_redraw(shots, only_ids, out_dir, exists):
+    """Stop a targeted redraw before generation when reusable MP4s are missing."""
+    missing = missing_reusable_shots(shots, only_ids, out_dir, exists)
+    if not missing:
+        return
+    listed = ", ".join(f"{shot_id} ({path})" for shot_id, path in missing)
+    raise AssertionError(
+        f"ONLY_IDS 模式下缺少已有镜头 {listed}，请先跑完全量或补齐前置镜头"
+    )
+
+
 def run_shot(shot: dict, prev_last_frame: Path | None):
     sid = shot["id"]
     avi_path = OUT_DIR / f"{sid}.avi"
@@ -179,6 +214,8 @@ def concat_shots(shot_records: list[dict], output_mp4: Path, fps: int = 24):
 t_all = time.time()
 prev_last = None
 results = []
+
+preflight_targeted_redraw(SHOTS, ONLY_IDS, OUT_DIR, lambda path: path.exists())
 
 for shot in SHOTS:
     mp4_p, first_p, last_p, dur_s = run_shot(shot, prev_last)
