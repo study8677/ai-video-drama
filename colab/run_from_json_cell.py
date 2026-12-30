@@ -9,7 +9,7 @@
 # 新增特性：
 #   - 断点续跑（SKIP_EXISTING=True 时已生成的镜头自动跳过）
 #   - 单镜头改 seed 定向重绘（设置 ONLY_IDS = ["ep01_s03"] 即可只重跑该镜）
-#   - 智能跨场拼接（仅对 use_prev_last_frame=True 衔接镜裁掉首帧 0.042s，切场镜不裁）
+#   - 智能跨场拼接（仅对 use_prev_last_frame=True 衔接镜按该镜头帧率裁掉首帧，切场镜不裁）
 #   - 自动按分集导出单集 MP4 + 全剧完整 MP4 + 首尾帧连贯性故事板
 # ==============================================================================
 
@@ -149,7 +149,6 @@ def run_shot(shot: dict, prev_last_frame: Path | None):
 
 def concat_shots(shot_records: list[dict], output_mp4: Path, fps: int = 24):
     """智能拼接：仅对 I2VA 尾帧衔接镜头裁去 1 帧(1/fps 秒)消除衔接定格，切场镜保留完整首帧"""
-    trim_sec = round(1.0 / fps, 3)  # 24fps -> 0.042s
     inputs = []
     filters = []
     concat_inputs = []
@@ -158,6 +157,7 @@ def concat_shots(shot_records: list[dict], output_mp4: Path, fps: int = 24):
         inputs.extend(["-i", rec["mp4"]])
         need_trim = (i > 0) and rec.get("use_prev_last_frame", False)
         if need_trim:
+            trim_sec = round(1.0 / float(rec.get("fps", fps)), 3)  # 24fps -> 0.042s
             filters.append(f"[{i}:v]trim=start={trim_sec},setpts=PTS-STARTPTS[v{i}];[{i}:a]atrim=start={trim_sec},asetpts=PTS-STARTPTS[a{i}]")
         else:
             filters.append(f"[{i}:v]setpts=PTS-STARTPTS[v{i}];[{i}:a]asetpts=PTS-STARTPTS[a{i}]")
@@ -187,6 +187,7 @@ for shot in SHOTS:
         "id": shot["id"],
         "episode": shot.get("episode", 1),
         "title": shot["title"],
+        "fps": shot.get("fps", VCFG.get("fps", 24)),
         "use_prev_last_frame": bool(shot.get("use_prev_last_frame", False)),
         "mp4": str(mp4_p),
         "first": str(first_p),
