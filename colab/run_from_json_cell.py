@@ -42,6 +42,15 @@ OUT_DIR = Path(f"/content/outputs/{PROJECT_SLUG}")
 OUT_DIR.mkdir(parents=True, exist_ok=True)
 
 
+def validate_targeted_ids(shots: list[dict], only_ids: list):
+    if not only_ids:
+        return
+    available_ids = [shot["id"] for shot in shots]
+    unknown_ids = [sid for sid in only_ids if sid not in available_ids]
+    if unknown_ids:
+        raise ValueError(f"ONLY_IDS 包含不存在的镜头 ID: {unknown_ids!r}")
+
+
 def extract_first_last_frames(mp4_path: Path, first_png: Path, last_png: Path):
     subprocess.run([
         "ffmpeg", "-y", "-loglevel", "error", "-i", str(mp4_path),
@@ -176,6 +185,7 @@ def concat_shots(shot_records: list[dict], output_mp4: Path, fps: int = 24):
 
 
 # ===== 主执行循环 =====
+validate_targeted_ids(SHOTS, ONLY_IDS)
 t_all = time.time()
 prev_last = None
 results = []
