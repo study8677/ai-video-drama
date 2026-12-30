@@ -58,6 +58,11 @@ def validate_project(data: dict) -> tuple[list[str], list[str], list[dict]]:
     prev_scene = None
 
     for idx, shot in enumerate(shots):
+        if not isinstance(shot, dict):
+            errors.append(
+                f"第 {idx + 1} 个镜头（shots[{idx}]）必须是对象，当前为 {shot!r}"
+            )
+            continue
         sid = shot.get("id", f"<missing_id_{idx}>")
         for k in REQUIRED_SHOT_KEYS:
             if k not in shot:
