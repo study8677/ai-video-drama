@@ -129,6 +129,55 @@ class MalformedDialogueTest(unittest.TestCase):
             self.assertIn("[Shot 1]", md_path.read_text(encoding="utf-8"))
 
 
+FIXTURES = Path(__file__).resolve().parent / "fixtures"
+
+
+class NonObjectShotValidationTest(unittest.TestCase):
+    def load_mixed_project(self):
+        path = FIXTURES / "mixed_non_object_shots.json"
+        return json.loads(path.read_text(encoding="utf-8"))
+
+    def test_non_object_entries_report_original_positions_and_later_shots(self):
+        errors, _, rows = validate_and_export.validate_project(self.load_mixed_project())
+        self.assertTrue(any("第 2 个镜头（shots[1]）" in e and "None" in e for e in errors), errors)
+        self.assertTrue(any("第 3 个镜头（shots[2]）" in e and "7" in e for e in errors), errors)
+        self.assertTrue(
+            any("第 4 个镜头（shots[3]）" in e and "not a shot object" in e for e in errors),
+            errors,
+        )
+        self.assertTrue(any("第 5 个镜头（shots[4]）" in e and "array" in e for e in errors), errors)
+        self.assertTrue(
+            any("shot_broken" in e and "prompt" in e and "缺少必填字段" in e for e in errors),
+            errors,
+        )
+        self.assertEqual([row["id"] for row in rows], ["shot_open", "shot_close", "shot_broken"])
+
+    def test_valid_project_behavior_is_unchanged(self):
+        errors, warnings, rows = validate_and_export.validate_project(
+            make_project(make_prompt(VALID_TWO))
+        )
+        self.assertEqual(errors, [])
+        self.assertEqual(warnings, [])
+        self.assertEqual(len(rows), 1)
+
+    def test_main_keeps_failure_exit_and_does_not_overwrite_storyboard(self):
+        with tempfile.TemporaryDirectory() as td:
+            json_path = Path(td) / "episodes.json"
+            md_path = Path(td) / "03_\u5206\u955c\u811a\u672c.md"
+            original = "existing storyboard\n"
+            md_path.write_text(original, encoding="utf-8")
+            json_path.write_text(
+                (FIXTURES / "mixed_non_object_shots.json").read_text(encoding="utf-8"),
+                encoding="utf-8",
+            )
+            argv = [str(SCRIPT), str(json_path), "--sync-md"]
+            with mock.patch.object(sys, "argv", argv), redirect_stdout(io.StringIO()):
+                with self.assertRaises(SystemExit) as ctx:
+                    validate_and_export.main()
+            self.assertEqual(ctx.exception.code, 1)
+            self.assertEqual(md_path.read_text(encoding="utf-8"), original)
+
+
 class UsePrevLastFrameValidationTest(unittest.TestCase):
     def test_boolean_values_are_accepted(self):
         for value in (True, False):

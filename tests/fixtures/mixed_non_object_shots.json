@@ -1,0 +1,47 @@
+{
+  "project_name": "纸船夜航",
+  "project_slug": "paper_boat_night",
+  "style_prefix": "fictional paper-cut night scene",
+  "video_config": {
+    "fps": 24,
+    "video_frames": 124,
+    "width": 864,
+    "height": 480
+  },
+  "characters": [{"code": "S1"}],
+  "shots": [
+    {
+      "id": "shot_open",
+      "episode": 1,
+      "shot_index": 1,
+      "title": "码头起雾",
+      "scene_id": "dock",
+      "seed": 11,
+      "use_prev_last_frame": false,
+      "prompt": "integrated_multimodal_description:\n[Shot 1] A paper boat waits at a quiet dock.\n\noverall_soundscape:\nSoft water against the pier.\n\nnon_diegetic_music:\nNone."
+    },
+    null,
+    7,
+    "not a shot object",
+    ["array", "entry"],
+    {
+      "id": "shot_close",
+      "episode": 1,
+      "shot_index": 6,
+      "title": "灯塔回望",
+      "scene_id": "dock",
+      "seed": 12,
+      "use_prev_last_frame": false,
+      "prompt": "integrated_multimodal_description:\n[Shot 1] The same paper boat turns toward a small lighthouse.\n\noverall_soundscape:\nA distant bell.\n\nnon_diegetic_music:\nNone."
+    },
+    {
+      "id": "shot_broken",
+      "episode": 1,
+      "shot_index": 7,
+      "title": "缺字段",
+      "scene_id": "dock",
+      "seed": 13,
+      "use_prev_last_frame": false
+    }
+  ]
+}
