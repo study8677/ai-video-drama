@@ -15,6 +15,7 @@
 
 import json
 import os
+import re
 import subprocess
 import time
 from collections import defaultdict
@@ -40,6 +41,22 @@ SHOTS = project["shots"]
 
 OUT_DIR = Path(f"/content/outputs/{PROJECT_SLUG}")
 OUT_DIR.mkdir(parents=True, exist_ok=True)
+
+
+def sampling_progress_markers(steps: int) -> set[int]:
+    """Return the first, midpoint and final sampling steps without duplicates."""
+    if steps < 1:
+        return set()
+    return {1, (steps + 1) // 2, steps}
+
+
+def is_sampling_progress_line(line: str, steps: int) -> bool:
+    """Match a complete ``current/total`` counter for this shot's step count."""
+    markers = sampling_progress_markers(steps)
+    for match in re.finditer(r"(?<!\d)(\d+)\s*/\s*(\d+)(?!\d)", line):
+        if int(match.group(2)) == steps and int(match.group(1)) in markers:
+            return True
+    return False
 
 
 def extract_first_last_frames(mp4_path: Path, first_png: Path, last_png: Path):
@@ -85,7 +102,8 @@ def run_shot(shot: dict, prev_last_frame: Path | None):
     height = str(shot.get("height", VCFG.get("height", 480)))
     fps = str(shot.get("fps", VCFG.get("fps", 24)))
     frames = str(shot.get("video_frames", VCFG.get("video_frames", 124)))
-    steps = str(shot.get("steps", VCFG.get("steps", 20)))
+    effective_steps = int(shot.get("steps", VCFG.get("steps", 20)))
+    steps = str(effective_steps)
     cfg_scale = str(shot.get("cfg_scale", VCFG.get("cfg_scale", 1.0)))
     sampler = str(shot.get("sampling_method", VCFG.get("sampling_method", "euler")))
 
@@ -128,7 +146,7 @@ def run_shot(shot: dict, prev_last_frame: Path | None):
     t0 = time.time()
     proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, bufsize=1)
     for line in proc.stdout:
-        if any(k in line for k in ["sampling", "completed", "error", "Error", "ERROR", "save result", "1/20", "10/20", "20/20", "condition graph"]):
+        if any(k in line for k in ["sampling", "completed", "error", "Error", "ERROR", "save result", "condition graph"]) or is_sampling_progress_line(line, effective_steps):
             print(f"[{sid}] {line}", end="", flush=True)
     ret = proc.wait()
     elapsed = time.time() - t0

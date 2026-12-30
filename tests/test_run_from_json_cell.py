@@ -13,11 +13,12 @@ SOURCE = ROOT / "colab" / "run_from_json_cell.py"
 
 def load_run_shot():
     tree = ast.parse(SOURCE.read_text(encoding="utf-8"))
-    run_shot = next(
+    names = {"sampling_progress_markers", "is_sampling_progress_line", "run_shot"}
+    functions = [
         node for node in tree.body
-        if isinstance(node, ast.FunctionDef) and node.name == "run_shot"
-    )
-    module = ast.Module(body=[run_shot], type_ignores=[])
+        if isinstance(node, ast.FunctionDef) and node.name in names
+    ]
+    module = ast.Module(body=functions, type_ignores=[])
     ast.fix_missing_locations(module)
     return module
 
@@ -36,6 +37,7 @@ class CachedShotValidationTest(unittest.TestCase):
         (self.out_dir / "shot_2_first.png").write_bytes(b"png")
         (self.out_dir / "shot_2_last.png").write_bytes(b"png")
         self.namespace = {
+            "re": __import__("re"),
             "OUT_DIR": self.out_dir,
             "ONLY_IDS": [],
             "SKIP_EXISTING": False,
@@ -71,6 +73,37 @@ class CachedShotValidationTest(unittest.TestCase):
                     mp4, _, _, duration = self.run_shot(self.shot(**extra), None)
                 self.assertEqual(mp4, self.out_dir / "shot_2.mp4")
                 self.assertEqual(duration, 0.0)
+
+
+class SamplingProgressTest(unittest.TestCase):
+    def setUp(self):
+        namespace = {"re": __import__("re")}
+        tree = ast.parse(SOURCE.read_text(encoding="utf-8"))
+        functions = [
+            node for node in tree.body
+            if isinstance(node, ast.FunctionDef)
+            and node.name in {"sampling_progress_markers", "is_sampling_progress_line"}
+        ]
+        module = ast.Module(body=functions, type_ignores=[])
+        ast.fix_missing_locations(module)
+        exec(compile(module, str(SOURCE), "exec"), namespace)
+        self.markers = namespace["sampling_progress_markers"]
+        self.matches = namespace["is_sampling_progress_line"]
+
+    def test_markers_handle_all_supported_step_counts(self):
+        self.assertEqual(self.markers(1), {1})
+        self.assertEqual(self.markers(20), {1, 10, 20})
+        self.assertEqual(self.markers(31), {1, 16, 31})
+        self.assertEqual(self.markers(32), {1, 16, 32})
+        self.assertEqual(self.markers(200), {1, 100, 200})
+
+    def test_counter_requires_the_exact_total_and_marker(self):
+        for steps in (1, 20, 31, 32, 200):
+            self.assertTrue(self.matches(f"sampling {steps}/{steps}", steps))
+            self.assertFalse(self.matches(f"sampling 2/{steps}", steps))
+            self.assertFalse(self.matches(f"sampling 1/{steps + 1}", steps))
+        self.assertTrue(self.matches("sampling 10/20", 20))
+        self.assertFalse(self.matches("sampling 10/200", 20))
 
 
 if __name__ == "__main__":
