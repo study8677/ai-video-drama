@@ -159,15 +159,15 @@ def render_storyboard_md(data: dict) -> str:
         "",
         "## 分镜总览表",
         "",
-        "| 镜头 ID | 标题 | 场景 | 衔接模式 | Seed | 说话人 | 台词预览 |",
-        "| :--- | :--- | :---: | :---: | :---: | :---: | :--- |",
+        "| 集数 | 镜头 ID | 标题 | 场景 | 衔接模式 | Seed | 说话人 | 台词预览 |",
+        "| :---: | :--- | :--- | :---: | :---: | :---: | :---: | :--- |",
     ]
 
     for s in data["shots"]:
         mode = "I2VA(尾帧衔接)" if s.get("use_prev_last_frame") else ("I2VA(指定首图)" if s.get("init_image") else "T2VA(新场开镜)")
         sp = ",".join(sorted(set(SPEAKER_PATTERN.findall(s.get("prompt", ""))))) or "-"
         dlg = s.get("dialogue_zh") or " / ".join(DIALOGUE_PATTERN.findall(s.get("prompt", ""))) or "（无台词）"
-        lines.append(f"| `{s['id']}` | {s['title']} | `{s.get('scene_id', '-')}` | {mode} | `{s['seed']}` | {sp} | {dlg} |")
+        lines.append(f"| `{s.get('episode', '-')}` | `{s['id']}` | {s['title']} | `{s.get('scene_id', '-')}` | {mode} | `{s['seed']}` | {sp} | {dlg} |")
 
     lines.extend(["", "---", ""])
 
@@ -176,7 +176,7 @@ def render_storyboard_md(data: dict) -> str:
         lines.extend([
             f"## {s['id']}｜{s['title']}",
             "",
-            f"- **场景**：`{s.get('scene_id', '-')}` ｜ **衔接模式**：{mode} ｜ **Seed**：`{s['seed']}`",
+            f"- **集数**：`{s.get('episode', '-')}` ｜ **场景**：`{s.get('scene_id', '-')}` ｜ **衔接模式**：{mode} ｜ **Seed**：`{s['seed']}`",
             f"- **画面概要**：{s.get('summary_zh', '—')}",
             f"- **中文台词**：{s.get('dialogue_zh', '—')}",
             f"- **尾帧锚点**：{s.get('end_frame_anchor_zh', '—')}",
