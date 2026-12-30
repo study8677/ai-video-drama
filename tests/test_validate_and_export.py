@@ -129,6 +129,75 @@ class MalformedDialogueTest(unittest.TestCase):
             self.assertIn("[Shot 1]", md_path.read_text(encoding="utf-8"))
 
 
+def chained_prompt():
+    return (
+        "For the target video, at 0.00 seconds into the target video, <Picture 1> "
+        "(from [Shot 1]) is fully referenced.\n" + make_prompt()
+    )
+
+
+def duration_project(transitions, frames=124, fps=24):
+    prompts = [make_prompt()]
+    project = make_project(*prompts)
+    project["video_config"]["fps"] = fps
+    project["video_config"]["video_frames"] = frames
+    project["shots"][0]["video_frames"] = frames
+    for index, chained in enumerate(transitions, start=2):
+        project["shots"].append({
+            "id": f"shot_{index}",
+            "episode": 1,
+            "shot_index": index,
+            "title": "test shot",
+            "scene_id": "scene_1",
+            "seed": index,
+            "use_prev_last_frame": chained,
+            "video_frames": frames,
+            "prompt": chained_prompt() if chained else make_prompt(),
+        })
+    return project
+
+
+class StoryboardDurationTest(unittest.TestCase):
+    def assert_durations(self, project, raw, stitched):
+        self.assertAlmostEqual(validate_and_export.raw_footage_seconds(project), raw)
+        self.assertAlmostEqual(validate_and_export.estimated_stitched_seconds(project), stitched)
+        markdown = validate_and_export.render_storyboard_md(project)
+        self.assertIn(f"- **原始素材总时长**：`{raw:.2f}s`", markdown)
+        self.assertIn(
+            f"- **预计拼接成片时长**：约 `{stitched:.2f}s`（估计值，不是实测成片时长）",
+            markdown,
+        )
+        self.assertNotIn("预计总成片", markdown)
+
+    def test_single_shot_keeps_raw_and_stitched_equal(self):
+        project = duration_project([])
+        raw = 124 / 24
+        self.assert_durations(project, raw, raw)
+
+    def test_shots_without_chained_transitions_are_not_trimmed(self):
+        project = duration_project([False, False])
+        raw = 3 * 124 / 24
+        self.assert_durations(project, raw, raw)
+
+    def test_mixed_transitions_trim_only_planned_chained_shots(self):
+        # Hard cut, chained shot, then another hard cut.
+        project = duration_project([False, True, False])
+        raw = 4 * 124 / 24
+        self.assert_durations(project, raw, raw - round(1 / 24, 3))
+
+    def test_consecutive_chained_transitions_trim_each_non_first_shot(self):
+        project = duration_project([True, True, True])
+        raw = 4 * 124 / 24
+        self.assert_durations(project, raw, raw - 3 * round(1 / 24, 3))
+
+    def test_first_shot_is_not_trimmed_even_when_marked_chained(self):
+        project = duration_project([True])
+        project["shots"][0]["use_prev_last_frame"] = True
+        raw = 2 * 124 / 24
+        self.assertEqual(validate_and_export.planned_transition_count(project["shots"]), 1)
+        self.assert_durations(project, raw, raw - round(1 / 24, 3))
+
+
 class UsePrevLastFrameValidationTest(unittest.TestCase):
     def test_boolean_values_are_accepted(self):
         for value in (True, False):

@@ -145,17 +145,52 @@ def validate_project(data: dict) -> tuple[list[str], list[str], list[dict]]:
     return errors, warnings, rows
 
 
+def transition_trim_seconds(fps: float) -> float:
+    """Match the current full-film concat trim on main: round(1/fps, 3)."""
+    return round(1.0 / fps, 3)
+
+
+def raw_footage_seconds(data: dict) -> float:
+    vcfg = data["video_config"]
+    fps = vcfg.get("fps", 24)
+    default_frames = vcfg.get("video_frames", 124)
+    return sum(shot.get("video_frames", default_frames) / fps for shot in data["shots"])
+
+
+def planned_transition_count(shots: list[dict]) -> int:
+    """Count chained shots that the full-film concat trims.
+
+    The first shot is never trimmed. Later shots are trimmed when
+    use_prev_last_frame is true, including the first shot of a later episode
+    in the full export. Hard cuts are not trimmed.
+    """
+    return sum(
+        1
+        for idx, shot in enumerate(shots)
+        if idx > 0 and bool(shot.get("use_prev_last_frame", False))
+    )
+
+
+def estimated_stitched_seconds(data: dict) -> float:
+    fps = data["video_config"].get("fps", 24)
+    return raw_footage_seconds(data) - planned_transition_count(data["shots"]) * transition_trim_seconds(fps)
+
+
 def render_storyboard_md(data: dict) -> str:
     vcfg = data["video_config"]
     fps = vcfg.get("fps", 24)
     default_frames = vcfg.get("video_frames", 124)
+    raw_seconds = raw_footage_seconds(data)
+    stitched_seconds = estimated_stitched_seconds(data)
 
     lines = [
         f"# 《{data['project_name']}》逐镜分镜脚本（MiniMax-H3）",
         "",
         f"- **视觉风格**：`{data['style_prefix']}`",
         f"- **视频参数**：`{vcfg.get('width', 864)}x{vcfg.get('height', 480)}` · `{fps} fps` · 默认 `{default_frames}` 帧（约 `{default_frames/fps:.2f}s/镜`）",
-        f"- **总镜头数**：{len(data['shots'])} 镜（预计总成片约 `{sum(s.get('video_frames', default_frames)/fps for s in data['shots']):.1f}s`）",
+        f"- **总镜头数**：{len(data['shots'])} 镜",
+        f"- **原始素材总时长**：`{raw_seconds:.2f}s`",
+        f"- **预计拼接成片时长**：约 `{stitched_seconds:.2f}s`（估计值，不是实测成片时长）",
         "",
         "## 分镜总览表",
         "",
@@ -214,7 +249,12 @@ def main():
         total_dur += r["dur"]
         print(f"{r['id']:<10} {r['scene']:<6} {r['mode']:<12} {r['dur']:<5.2f}s {r['cjk']:<5} {str(r['seed']):<6} {r['speakers']:<10} {r['title']}")
     print("-" * 88)
-    print(f"总镜头数: {len(rows)} 镜 | 预计总时长: ~{total_dur:.1f}s | A100 预计渲染耗时: ~{len(rows)*3.5:.0f}~{len(rows)*4.5:.0f} 分钟\n")
+    stitched_dur = estimated_stitched_seconds(data)
+    print(
+        f"总镜头数: {len(rows)} 镜 | 原始素材总时长: {total_dur:.2f}s | "
+        f"预计拼接成片时长: ~{stitched_dur:.2f}s（估计值） | "
+        f"A100 预计渲染耗时: ~{len(rows)*3.5:.0f}~{len(rows)*4.5:.0f} 分钟\n"
+    )
 
     if warnings:
         print(f"⚠️  警告 ({len(warnings)} 条):")
