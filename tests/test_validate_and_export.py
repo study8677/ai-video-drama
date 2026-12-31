@@ -163,5 +163,40 @@ class UsePrevLastFrameValidationTest(unittest.TestCase):
         )
 
 
+class TopLevelObjectValidationTest(unittest.TestCase):
+    def run_main(self, td, value, sync=False):
+        json_path = Path(td) / "episodes.json"
+        json_path.write_text(json.dumps(value), encoding="utf-8")
+        argv = [str(SCRIPT), str(json_path)] + (["--sync-md"] if sync else [])
+        stderr = io.StringIO()
+        with mock.patch.object(sys, "argv", argv), redirect_stdout(io.StringIO()), mock.patch("sys.stderr", stderr):
+            with self.assertRaises(SystemExit) as ctx:
+                validate_and_export.main()
+        return ctx.exception.code, stderr.getvalue()
+
+    def test_non_object_top_level_values_are_rejected(self):
+        for value in ([], "project", 1, True, None):
+            with tempfile.TemporaryDirectory() as td:
+                code, stderr = self.run_main(td, value)
+                self.assertEqual(code, 1)
+                self.assertIn("episodes.json", stderr)
+                self.assertIn("JSON object", stderr)
+
+    def test_sync_keeps_storyboard_for_non_object(self):
+        with tempfile.TemporaryDirectory() as td:
+            md_path = Path(td) / "03_分镜脚本.md"
+            md_path.write_text("keep me", encoding="utf-8")
+            code, _ = self.run_main(td, [], sync=True)
+            self.assertEqual(code, 1)
+            self.assertEqual(md_path.read_text(encoding="utf-8"), "keep me")
+
+    def test_missing_field_object_and_valid_project_unchanged(self):
+        with tempfile.TemporaryDirectory() as td:
+            code, _ = self.run_main(td, {})
+            self.assertEqual(code, 1)
+        errors, _, _ = validate_and_export.validate_project(make_project(make_prompt()))
+        self.assertEqual(errors, [])
+
+
 if __name__ == "__main__":
     unittest.main()

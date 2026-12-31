@@ -203,6 +203,10 @@ def main():
     with args.json_path.open("r", encoding="utf-8") as f:
         data = json.load(f)
 
+    if not isinstance(data, dict):
+        print(f"❌ {args.json_path}: expected a JSON object at the top level, got {type(data).__name__}", file=sys.stderr)
+        sys.exit(1)
+
     errors, warnings, rows = validate_project(data)
 
     print(f"\n🎬 项目: 《{data.get('project_name', '未命名')}》 ({args.json_path})")
