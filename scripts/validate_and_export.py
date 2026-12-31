@@ -49,7 +49,19 @@ def validate_project(data: dict) -> tuple[list[str], list[str], list[dict]]:
     if not char_codes:
         warnings.append("characters 列表为空，建议定义 S1/S2 等角色外貌与声线锚点")
 
-    shots = data.get("shots", [])
+    shots = data["shots"]
+    if not isinstance(shots, list):
+        json_type = {
+            dict: "object",
+            str: "string",
+            int: "number",
+            float: "number",
+            bool: "boolean",
+            type(None): "null",
+        }.get(type(shots), type(shots).__name__)
+        errors.append(f"shots 必须是 JSON 数组，当前类型为 {json_type}")
+        return errors, warnings, rows
+
     if not shots:
         errors.append("shots 列表不能为空")
         return errors, warnings, rows

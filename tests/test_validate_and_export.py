@@ -1,6 +1,7 @@
 import importlib.util
 import io
 import json
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -59,6 +60,55 @@ def make_project(*prompts):
             for i, prompt in enumerate(prompts, start=1)
         ],
     }
+
+
+class ShotsContainerTest(unittest.TestCase):
+    def test_non_arrays_report_the_json_type(self):
+        for shots, json_type in (
+            ({"id": "shot_1"}, "object"), ({}, "object"),
+            ("shot_1", "string"), ("", "string"),
+            (1, "number"), (0, "number"), (1.5, "number"),
+            (True, "boolean"), (False, "boolean"), (None, "null"),
+        ):
+            with self.subTest(shots=shots):
+                project = make_project()
+                project["shots"] = shots
+                errors, _, rows = validate_and_export.validate_project(project)
+                self.assertEqual(errors, [f"shots 必须是 JSON 数组，当前类型为 {json_type}"])
+                self.assertEqual(rows, [])
+
+    def test_empty_array_keeps_existing_error(self):
+        errors, _, rows = validate_and_export.validate_project(make_project())
+        self.assertEqual(errors, ["shots 列表不能为空"])
+        self.assertEqual(rows, [])
+
+    def test_valid_array_produces_one_row_per_shot(self):
+        project = make_project(make_prompt(), make_prompt(VALID_TWO))
+        errors, _, rows = validate_and_export.validate_project(project)
+        self.assertEqual(errors, [])
+        self.assertEqual([row["id"] for row in rows], ["shot_1", "shot_2"])
+        self.assertEqual([row["cjk"] for row in rows], [0, 2])
+
+    def test_sync_md_preserves_existing_storyboard_on_failure(self):
+        with tempfile.TemporaryDirectory() as td:
+            json_path = Path(td) / "episodes.json"
+            md_path = Path(td) / "03_分镜脚本.md"
+            original = b"# Existing storyboard\r\n"
+            md_path.write_bytes(original)
+            for shots in ({"id": "shot_1"}, "shot_1", 1, True, None, []):
+                with self.subTest(shots=shots):
+                    project = make_project()
+                    project["shots"] = shots
+                    json_path.write_text(json.dumps(project), encoding="utf-8")
+                    result = subprocess.run(
+                        [sys.executable, "-X", "utf8", str(SCRIPT), str(json_path), "--sync-md"],
+                        capture_output=True, encoding="utf-8",
+                    )
+                    self.assertEqual(result.returncode, 1, result.stderr)
+                    expected = "shots 列表不能为空" if shots == [] else "shots 必须是 JSON 数组"
+                    self.assertIn(expected, result.stdout)
+                    self.assertNotIn("Traceback", result.stdout + result.stderr)
+                    self.assertEqual(md_path.read_bytes(), original)
 
 
 class MalformedDialogueTest(unittest.TestCase):
