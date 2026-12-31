@@ -45,9 +45,22 @@ def validate_project(data: dict) -> tuple[list[str], list[str], list[dict]]:
     if width % 16 != 0 or height % 16 != 0:
         warnings.append(f"分辨率 {width}x{height} 不是 16 的倍数，可能影响部分模型对齐")
 
-    char_codes = {c.get("code") for c in data.get("characters", []) if c.get("code")}
-    if not char_codes:
-        warnings.append("characters 列表为空，建议定义 S1/S2 等角色外貌与声线锚点")
+    characters = data.get("characters", [])
+    char_codes = set()
+    if not isinstance(characters, list):
+        errors.append(
+            f"characters 必须是数组，当前为 {type(characters).__name__}"
+        )
+    else:
+        for i, character in enumerate(characters):
+            if not isinstance(character, dict):
+                errors.append(
+                    f"characters[{i}] 必须是对象，当前为 {type(character).__name__}"
+                )
+            elif character.get("code"):
+                char_codes.add(character["code"])
+        if not char_codes and not errors:
+            warnings.append("characters 列表为空，建议定义 S1/S2 等角色外貌与声线锚点")
 
     shots = data.get("shots", [])
     if not shots:

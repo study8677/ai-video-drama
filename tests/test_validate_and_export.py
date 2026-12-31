@@ -163,5 +163,48 @@ class UsePrevLastFrameValidationTest(unittest.TestCase):
         )
 
 
+class CharactersShapeTest(unittest.TestCase):
+    def test_non_array_characters_is_rejected(self):
+        for value in (None, {}, "S1", 1, True):
+            project = make_project(make_prompt())
+            project["characters"] = value
+            errors, _, _ = validate_and_export.validate_project(project)
+            self.assertTrue(
+                any("characters" in e for e in errors), (value, errors)
+            )
+
+    def test_non_object_entries_are_rejected_with_index(self):
+        for entry in (None, "S1", 1, True, []):
+            project = make_project(make_prompt())
+            project["characters"] = [{"code": "S1"}, entry]
+            errors, _, _ = validate_and_export.validate_project(project)
+            self.assertTrue(
+                any("characters[1]" in e for e in errors), (entry, errors)
+            )
+
+    def test_empty_characters_still_warns(self):
+        project = make_project(make_prompt())
+        project["characters"] = []
+        errors, warnings, _ = validate_and_export.validate_project(project)
+        self.assertEqual(errors, [])
+        self.assertTrue(any("characters" in w for w in warnings))
+
+    def test_invalid_characters_does_not_overwrite_markdown(self):
+        with tempfile.TemporaryDirectory() as td:
+            json_path = Path(td) / "episodes.json"
+            md_path = Path(td) / "03_分镜脚本.md"
+            md_path.write_text("keep me\n", encoding="utf-8")
+            project = make_project(make_prompt())
+            project["characters"] = "S1"
+            json_path.write_text(json.dumps(project), encoding="utf-8")
+            argv = [str(SCRIPT), str(json_path), "--sync-md"]
+            with mock.patch.object(sys, "argv", argv), \
+                    redirect_stdout(io.StringIO()):
+                with self.assertRaises(SystemExit) as ctx:
+                    validate_and_export.main()
+            self.assertEqual(ctx.exception.code, 1)
+            self.assertEqual(md_path.read_text(encoding="utf-8"), "keep me\n")
+
+
 if __name__ == "__main__":
     unittest.main()
