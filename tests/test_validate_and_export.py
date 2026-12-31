@@ -61,6 +61,30 @@ def make_project(*prompts):
     }
 
 
+class StoryboardDialogueTest(unittest.TestCase):
+    def test_overview_and_details_share_dialogue(self):
+        second = "<d>[Chinese] 再见</d>"
+        for blocks, fields, expected in [
+            ([VALID_TWO, second], {}, "你好 / 再见"),
+            ([VALID_TWO], {"dialogue_zh": ""}, CJK_2),
+            ([VALID_TWO], {"dialogue_zh": None}, CJK_2),
+            ([VALID_TWO], {"dialogue_zh": "早安"}, "早安"),
+            ([], {}, "（无台词）"),
+        ]:
+            with self.subTest(blocks=blocks, fields=fields):
+                prompt = make_prompt(*blocks)
+                project = make_project(prompt)
+                project["shots"][0].update(fields)
+                errors, _, _ = validate_and_export.validate_project(project)
+                self.assertEqual(errors, [])
+
+                md = validate_and_export.render_storyboard_md(project)
+                overview, details = md.split("\n---\n", 1)
+                self.assertIn(f"| {expected} |\n", overview)
+                self.assertIn(f"- **中文台词**：{expected}\n", details)
+                self.assertIn(f"```text\n{prompt}\n```", details)
+
+
 class MalformedDialogueTest(unittest.TestCase):
     def test_malformed_block_alone_is_rejected(self):
         for block in (MALFORMED_NO_CLOSE, MALFORMED_NO_LANG):
