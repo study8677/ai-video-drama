@@ -162,6 +162,93 @@ class UsePrevLastFrameValidationTest(unittest.TestCase):
             errors,
         )
 
+class SceneIdValidationTest(unittest.TestCase):
+    def test_valid_string_and_numeric_scene_ids_are_accepted(self):
+        for value in ("scene_1", "A", 1, 2.5, 0):
+            project = make_project(make_prompt())
+            project["shots"][0]["scene_id"] = value
+            errors, warnings, rows = validate_and_export.validate_project(project)
+            self.assertEqual(errors, [], value)
+            self.assertEqual(warnings, [], value)
+            self.assertEqual(rows[0]["scene"], str(value))
+
+    def test_cross_scene_continuity_warning_preserved(self):
+        followup = (
+            "For the target video, at 0.00 seconds into the target video, <Picture 1> "
+            "(from [Shot 1]) is fully referenced.\n" + make_prompt()
+        )
+        project = make_project(make_prompt(), followup)
+        project["shots"][0]["scene_id"] = "scene_1"
+        project["shots"][1]["scene_id"] = "scene_2"
+        project["shots"][1]["use_prev_last_frame"] = True
+        errors, warnings, _ = validate_and_export.validate_project(project)
+        self.assertEqual(errors, [])
+        self.assertTrue(any("scene_1" in w and "scene_2" in w for w in warnings), warnings)
+
+    def test_unsupported_scene_id_values_are_rejected(self):
+        for value in (None, [], {}, True, False):
+            project = make_project(make_prompt())
+            project["shots"][0]["scene_id"] = value
+            errors, _, _ = validate_and_export.validate_project(project)
+            self.assertTrue(
+                any("shot_1" in e and "scene_id" in e for e in errors),
+                (value, errors),
+            )
+
+    def test_main_exits_1_without_traceback_and_preserves_existing_md(self):
+        for bad_value in (None, [], {}):
+            with tempfile.TemporaryDirectory() as td:
+                json_path = Path(td) / "episodes.json"
+                md_path = Path(td) / "03_\u5206\u955c\u811a\u672c.md"
+                original_md = "existing storyboard content\n"
+                md_path.write_text(original_md, encoding="utf-8")
+
+                data = make_project(make_prompt())
+                data["shots"][0]["scene_id"] = bad_value
+                json_path.write_text(json.dumps(data), encoding="utf-8")
+
+                argv = [str(SCRIPT), str(json_path), "--sync-md"]
+                out = io.StringIO()
+                with mock.patch.object(sys, "argv", argv), redirect_stdout(out):
+                    with self.assertRaises(SystemExit) as ctx:
+                        validate_and_export.main()
+                self.assertEqual(ctx.exception.code, 1)
+                self.assertIn("shot_1", out.getvalue())
+                self.assertIn("scene_id", out.getvalue())
+                self.assertEqual(md_path.read_text(encoding="utf-8"), original_md)
+
+    def test_continuity_comparison_preserves_raw_scene_id_semantics(self):
+        def check_transition(first_scene, second_scene):
+            followup = (
+                "For the target video, at 0.00 seconds into the target video, <Picture 1> "
+                "(from [Shot 1]) is fully referenced.\n" + make_prompt()
+            )
+            project = make_project(make_prompt(), followup)
+            project["shots"][0]["scene_id"] = first_scene
+            project["shots"][1]["scene_id"] = second_scene
+            project["shots"][1]["use_prev_last_frame"] = True
+            return validate_and_export.validate_project(project)
+
+        # 1 -> "1" are different values in Python and should still warn
+        errors, warnings, rows = check_transition(1, "1")
+        self.assertEqual(errors, [])
+        self.assertTrue(any("1" in w for w in warnings), warnings)
+        self.assertEqual(rows[0]["scene"], "1")
+        self.assertEqual(rows[1]["scene"], "1")
+
+        # 1 -> 1.0 are equal in Python and should NOT warn
+        errors, warnings, rows = check_transition(1, 1.0)
+        self.assertEqual(errors, [])
+        self.assertEqual(warnings, [])
+        self.assertEqual(rows[0]["scene"], "1")
+        self.assertEqual(rows[1]["scene"], "1.0")
+
+        # 0 is falsy in the existing continuity check and should NOT warn
+        errors, warnings, rows = check_transition(0, "scene_2")
+        self.assertEqual(errors, [])
+        self.assertEqual(warnings, [])
+        self.assertEqual(rows[0]["scene"], "0")
+        self.assertEqual(rows[1]["scene"], "scene_2")
 
 if __name__ == "__main__":
     unittest.main()
