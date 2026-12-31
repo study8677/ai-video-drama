@@ -38,6 +38,10 @@ def validate_project(data: dict) -> tuple[list[str], list[str], list[dict]]:
         return errors, warnings, rows
 
     vcfg = data["video_config"]
+    if not isinstance(vcfg, dict):
+        errors.append("video_config 必须是 JSON 对象")
+        return errors, warnings, rows
+
     fps = vcfg.get("fps", 24)
     default_frames = vcfg.get("video_frames", 124)
     width = vcfg.get("width", 864)

@@ -1,6 +1,7 @@
 import importlib.util
 import io
 import json
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -161,6 +162,61 @@ class UsePrevLastFrameValidationTest(unittest.TestCase):
             any("use_prev_last_frame" in e and "缺少必填字段" in e for e in errors),
             errors,
         )
+
+
+class VideoConfigValidationTest(unittest.TestCase):
+    def run_validator(self, json_path, sync_md=False):
+        command = [sys.executable, "-I", "-B", "-S", "-X", "utf8", str(SCRIPT), str(json_path)]
+        if sync_md:
+            command.append("--sync-md")
+        return subprocess.run(command, capture_output=True, encoding="utf-8", timeout=10)
+
+    def test_non_object_config_is_rejected_without_overwriting_storyboard(self):
+        for value in (None, [], ["fps"], "", "fps", True, False, 0, 24, 24.5):
+            with self.subTest(value=value), tempfile.TemporaryDirectory() as tmp:
+                project = make_project(make_prompt())
+                project["video_config"] = value
+                json_path = Path(tmp) / "episodes.json"
+                json_path.write_text(json.dumps(project), encoding="utf-8")
+                md_path = Path(tmp) / "03_分镜脚本.md"
+                original = b"existing storyboard\n"
+                md_path.write_bytes(original)
+
+                result = self.run_validator(json_path, sync_md=True)
+                self.assertEqual(md_path.read_bytes(), original)
+                self.assertEqual(result.returncode, 1)
+                self.assertNotIn("Traceback", result.stdout + result.stderr)
+                self.assertIn("video_config 必须是 JSON 对象", result.stdout)
+
+    def test_empty_and_valid_configs_keep_existing_export_behavior(self):
+        for config, duration, resolution in (
+            ({}, 124 / 24, "864x480"),
+            ({"fps": 30, "video_frames": 150, "width": 480, "height": 864}, 5, "480x864"),
+        ):
+            with self.subTest(config=config), tempfile.TemporaryDirectory() as tmp:
+                project = make_project(make_prompt())
+                project["video_config"] = config
+                errors, warnings, rows = validate_and_export.validate_project(project)
+                self.assertEqual(errors, [])
+                self.assertEqual(warnings, [])
+                self.assertEqual(len(rows), 1)
+                self.assertAlmostEqual(rows[0]["dur"], duration)
+
+                json_path = Path(tmp) / "episodes.json"
+                json_path.write_text(json.dumps(project), encoding="utf-8")
+                result = self.run_validator(json_path, sync_md=True)
+                self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+                text = (Path(tmp) / "03_分镜脚本.md").read_text(encoding="utf-8")
+                self.assertIn(resolution, text)
+                self.assertIn(f"`{duration:.2f}s/镜`", text)
+
+    def test_missing_config_keeps_missing_key_error(self):
+        project = make_project(make_prompt())
+        del project["video_config"]
+        errors, warnings, rows = validate_and_export.validate_project(project)
+        self.assertEqual(errors, ["缺少顶层必填字段: video_config"])
+        self.assertEqual(warnings, [])
+        self.assertEqual(rows, [])
 
 
 if __name__ == "__main__":
