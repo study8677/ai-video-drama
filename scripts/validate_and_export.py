@@ -18,12 +18,12 @@ REQUIRED_SHOT_KEYS = ["id", "episode", "shot_index", "title", "scene_id", "seed"
 
 PICTURE_REF_LINE = "For the target video, at 0.00 seconds into the target video, <Picture 1> (from [Shot 1]) is fully referenced."
 DIALOGUE_PATTERN = re.compile(r"<d>\s*\[Chinese\]\s*(.*?)\s*</d>", re.DOTALL)
-# 汉字：基本区、扩展 A，以及留在补充平面的扩展 B 到 H，每个字计 1。
+# 汉字：基本区、扩展 A，以及留在补充平面的扩展 B 到 J，每个字计 1。
 CJK_PATTERN = re.compile(
     "[\u4e00-\u9fff\u3400-\u4dbf"
     "\U00020000-\U0002a6df\U0002a700-\U0002b73f\U0002b740-\U0002b81f"
-    "\U0002b820-\U0002ceaf\U0002ceb0-\U0002ebef"
-    "\U00030000-\U0003134f\U00031350-\U000323af]"
+    "\U0002b820-\U0002ceaf\U0002ceb0-\U0002ebef\U0002ebf0-\U0002ee5f"
+    "\U00030000-\U0003134f\U00031350-\U000323af\U000323b0-\U0003347f]"
 )
 SPEAKER_PATTERN = re.compile(r"\((S\d+)\)")
 

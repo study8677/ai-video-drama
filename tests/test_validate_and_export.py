@@ -21,6 +21,8 @@ CJK_24 = "\u5b57" * 24
 CJK_30 = "\u5b57" * 30
 EXT_A = "\u3400"
 EXT_B = "\U00020bb7"
+EXT_I = "\U0002ebf0"
+EXT_J = "\U000323b0"
 VALID_TWO = f"<d>[Chinese] {CJK_2}</d>"
 MALFORMED_NO_CLOSE = f"<d>[Chinese] {CJK_30}"
 MALFORMED_NO_LANG = f"<d>{CJK_30}</d>"
@@ -139,12 +141,15 @@ class ExtendedIdeographTest(unittest.TestCase):
             (CJK_2, 2),
             (EXT_A, 1),
             (EXT_B, 1),
+            (EXT_I, 1),
+            (EXT_J, 1),
             (CJK_2 + EXT_B + EXT_A, 4),
         ):
             self.assertEqual(validate_and_export.count_cjk(text), expected, text)
 
     def test_punctuation_latin_and_emoji_are_not_counted(self):
         self.assertEqual(validate_and_export.count_cjk("Hello, " + CJK_2 + "\uff01\U0001f642 123"), 2)
+        self.assertEqual(validate_and_export.count_cjk(EXT_I + "\uff0c" + EXT_J + "\U0001f642!"), 2)
 
     def test_twenty_four_characters_pass_and_the_twenty_fifth_fails(self):
         prompt = make_prompt(f"<d>[Chinese] {CJK_24}</d>")
@@ -157,6 +162,21 @@ class ExtendedIdeographTest(unittest.TestCase):
         self.assertTrue(errors)
         self.assertIn("25", errors[0])
         self.assertEqual(rows[0]["cjk"], 25)
+
+    def test_the_last_two_extensions_reach_the_same_limits(self):
+        # Extension I and J are the newest blocks of Unified ideographs, and
+        # both sit above the ranges that end at extension B.
+        for name, ideograph in (("I", EXT_I), ("J", EXT_J)):
+            prompt = make_prompt(f"<d>[Chinese] {ideograph * 24}</d>")
+            errors, _, rows = validate_and_export.validate_project(make_project(prompt))
+            self.assertEqual(errors, [], name)
+            self.assertEqual(rows[0]["cjk"], 24, name)
+
+            prompt = make_prompt(f"<d>[Chinese] {ideograph * 25}</d>")
+            errors, _, rows = validate_and_export.validate_project(make_project(prompt))
+            self.assertTrue(errors, name)
+            self.assertIn("25", errors[0], name)
+            self.assertEqual(rows[0]["cjk"], 25, name)
 
     def test_the_count_adds_up_over_several_dialogue_blocks(self):
         prompt = make_prompt(f"<d>[Chinese] {CJK_12}</d>", f"<d>[Chinese] {CJK_12}{EXT_B}</d>")
