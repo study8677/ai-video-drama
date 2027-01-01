@@ -196,6 +196,10 @@ def main():
     parser.add_argument("--sync-md", action="store_true", help="将校验后的分镜同步覆写到同目录的 03_分镜脚本.md")
     args = parser.parse_args()
 
+    if args.json_path.is_dir():
+        print(f"❌ 需要 JSON 文件，而非目录: {args.json_path}", file=sys.stderr)
+        sys.exit(1)
+
     if not args.json_path.exists():
         print(f"❌ 找不到文件: {args.json_path}", file=sys.stderr)
         sys.exit(1)
