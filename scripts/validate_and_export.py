@@ -201,7 +201,11 @@ def main():
         sys.exit(1)
 
     with args.json_path.open("r", encoding="utf-8") as f:
-        data = json.load(f)
+        try:
+            data = json.load(f)
+        except UnicodeDecodeError:
+            print(f"❌ 无法读取文件: {args.json_path}，请使用 UTF-8 编码。", file=sys.stderr)
+            sys.exit(1)
 
     errors, warnings, rows = validate_project(data)
 
