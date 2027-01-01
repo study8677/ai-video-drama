@@ -71,7 +71,7 @@ class InputEncodingTest(unittest.TestCase):
 
     def run_cli(self, *args):
         return subprocess.run(
-            [sys.executable, str(SCRIPT), str(self.path), *args],
+            [sys.executable, "-X", "utf8", str(SCRIPT), str(self.path), *args],
             capture_output=True, encoding="utf-8",
         )
 
