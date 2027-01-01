@@ -4,7 +4,7 @@ import json
 import sys
 import tempfile
 import unittest
-from contextlib import redirect_stdout
+from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
 from unittest import mock
 
@@ -112,6 +112,20 @@ class MalformedDialogueTest(unittest.TestCase):
                     validate_and_export.main()
             self.assertEqual(ctx.exception.code, 1)
             self.assertFalse(md_path.exists())
+
+    def test_main_reports_directory_input_without_traceback(self):
+        with tempfile.TemporaryDirectory() as td:
+            directory = Path(td)
+            stderr = io.StringIO()
+            argv = [str(SCRIPT), str(directory)]
+            with mock.patch.object(sys, "argv", argv), redirect_stderr(stderr):
+                with self.assertRaises(SystemExit) as ctx:
+                    validate_and_export.main()
+
+            self.assertEqual(ctx.exception.code, 1)
+            self.assertIn(str(directory), stderr.getvalue())
+            self.assertIn("episodes.json", stderr.getvalue())
+            self.assertNotIn("Traceback", stderr.getvalue())
 
     def test_main_syncs_markdown_for_valid_project(self):
         with tempfile.TemporaryDirectory() as td:

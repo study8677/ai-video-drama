@@ -200,6 +200,10 @@ def main():
         print(f"❌ 找不到文件: {args.json_path}", file=sys.stderr)
         sys.exit(1)
 
+    if args.json_path.is_dir():
+        print(f"❌ 输入路径是目录，不是 episodes.json 文件: {args.json_path}", file=sys.stderr)
+        sys.exit(1)
+
     with args.json_path.open("r", encoding="utf-8") as f:
         data = json.load(f)
 
