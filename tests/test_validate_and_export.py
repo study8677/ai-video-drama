@@ -1,6 +1,7 @@
 import importlib.util
 import io
 import json
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -59,6 +60,47 @@ def make_project(*prompts):
             for i, prompt in enumerate(prompts, start=1)
         ],
     }
+
+
+class InputEncodingTest(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.path = Path(tmp.name) / "story.json"
+        self.markdown = self.path.with_name("03_分镜脚本.md")
+
+    def run_cli(self, *args):
+        return subprocess.run(
+            [sys.executable, str(SCRIPT), str(self.path), *args],
+            capture_output=True, encoding="utf-8",
+        )
+
+    def test_invalid_utf8_preserves_markdown(self):
+        sentinel = b"original\r\n"
+        for payload in (b'{"title":"\xff"}', b'{"title":"\xe4\xbd'):
+            with self.subTest(payload=payload):
+                self.path.write_bytes(payload)
+                self.markdown.write_bytes(sentinel)
+                result = self.run_cli("--sync-md")
+                self.assertEqual(result.returncode, 1)
+                self.assertEqual(self.markdown.read_bytes(), sentinel)
+                self.assertNotIn("Traceback", result.stderr)
+                self.assertEqual(len(result.stderr.splitlines()), 1)
+                self.assertIn(self.path.name, result.stderr)
+                self.assertIn("UTF-8", result.stderr)
+
+    def test_chinese_utf8_syncs_markdown(self):
+        project = make_project(make_prompt(VALID_TWO))
+        self.path.write_text(json.dumps(project, ensure_ascii=False), encoding="utf-8")
+        result = self.run_cli("--sync-md")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn(CJK_2, self.markdown.read_text(encoding="utf-8"))
+
+    def test_missing_file(self):
+        result = self.run_cli()
+        self.assertEqual(result.returncode, 1)
+        self.assertIn(f"找不到文件: {self.path}", result.stderr)
+        self.assertNotIn("Traceback", result.stderr)
 
 
 class MalformedDialogueTest(unittest.TestCase):
