@@ -163,5 +163,37 @@ class UsePrevLastFrameValidationTest(unittest.TestCase):
         )
 
 
+class ShotIDValidationTest(unittest.TestCase):
+    def test_invalid_ids_report_errors_and_leave_storyboard_unchanged(self):
+        for sync_args in ([], ["--sync-md"]):
+            with self.subTest(sync_args=sync_args), tempfile.TemporaryDirectory() as td:
+                json_path = Path(td) / "episodes.json"
+                md_path = Path(td) / "03_分镜脚本.md"
+                md_path.write_text("existing storyboard", encoding="utf-8")
+                data = make_project(*(make_prompt() for _ in range(4)))
+                for shot, invalid in zip(data["shots"], (None, [], {})):
+                    shot["id"] = invalid
+                data["shots"][3]["id"] = "later_valid_shot"
+                json_path.write_text(json.dumps(data), encoding="utf-8")
+                output = io.StringIO()
+                argv = [str(SCRIPT), str(json_path), *sync_args]
+                with mock.patch.object(sys, "argv", argv), redirect_stdout(output):
+                    with self.assertRaises(SystemExit) as ctx:
+                        validate_and_export.main()
+                self.assertEqual(ctx.exception.code, 1)
+                for i in range(3):
+                    self.assertIn(f"shots[{i}].id", output.getvalue())
+                self.assertIn("later_valid_shot", output.getvalue())
+                self.assertEqual(md_path.read_text(encoding="utf-8"), "existing storyboard")
+
+    def test_numeric_and_string_ids_keep_duplicate_detection(self):
+        data = make_project(make_prompt(), make_prompt(), make_prompt())
+        for shot, sid in zip(data["shots"], (7, "intro", 7)):
+            shot["id"] = sid
+        errors, _, rows = validate_and_export.validate_project(data)
+        self.assertEqual(errors, ["[7] 镜头 ID 重复"])
+        self.assertEqual([row["id"] for row in rows], [7, "intro", 7])
+
+
 if __name__ == "__main__":
     unittest.main()

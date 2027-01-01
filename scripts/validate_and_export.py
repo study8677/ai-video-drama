@@ -63,9 +63,13 @@ def validate_project(data: dict) -> tuple[list[str], list[str], list[dict]]:
             if k not in shot:
                 errors.append(f"[{sid}] 缺少必填字段: {k}")
 
-        if sid in seen_ids:
-            errors.append(f"[{sid}] 镜头 ID 重复")
-        seen_ids.add(sid)
+        if sid is None or isinstance(sid, (list, dict)):
+            errors.append(f"shots[{idx}].id 必须是字符串或数字，当前为 {sid!r}")
+            sid = f"<invalid_id_{idx}>"
+        else:
+            if sid in seen_ids:
+                errors.append(f"[{sid}] 镜头 ID 重复")
+            seen_ids.add(sid)
 
         raw_use_prev = shot.get("use_prev_last_frame", False)
         if not isinstance(raw_use_prev, bool):
