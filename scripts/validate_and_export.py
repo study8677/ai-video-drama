@@ -37,6 +37,18 @@ def validate_project(data: dict) -> tuple[list[str], list[str], list[dict]]:
     if errors:
         return errors, warnings, rows
 
+    characters = data["characters"]
+    if isinstance(characters, list):
+        code_positions: dict[str, list[int]] = {}
+        for index, asset in enumerate(characters):
+            code = asset.get("code") if isinstance(asset, dict) else None
+            if isinstance(code, str) and code.strip():
+                code_positions.setdefault(code, []).append(index)
+        for code, positions in code_positions.items():
+            if len(positions) > 1:
+                locations = ", ".join(f"characters[{i}]" for i in positions)
+                warnings.append(f"角色代号 {code} 重复，位置: {locations}")
+
     vcfg = data["video_config"]
     fps = vcfg.get("fps", 24)
     default_frames = vcfg.get("video_frames", 124)

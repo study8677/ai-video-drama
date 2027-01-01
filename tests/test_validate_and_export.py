@@ -1,3 +1,4 @@
+import copy
 import importlib.util
 import io
 import json
@@ -127,6 +128,43 @@ class MalformedDialogueTest(unittest.TestCase):
                 validate_and_export.main()
             self.assertTrue(md_path.is_file())
             self.assertIn("[Shot 1]", md_path.read_text(encoding="utf-8"))
+
+
+class CharacterCodeTest(unittest.TestCase):
+    def test_one_warning_per_code_lists_all_asset_positions(self):
+        project = make_project(make_prompt("(S1) (S2)"))
+        project["characters"] = [
+            {"code": "S1"}, {}, {"code": "S2"}, {"code": "S1"},
+            {"code": "S1"}, {"code": "S2"},
+        ]
+        original = copy.deepcopy(project)
+        errors, warnings, rows = validate_and_export.validate_project(project)
+        self.assertEqual(errors, [])
+        self.assertEqual(len(rows), 1)
+        self.assertEqual(project, original)
+        self.assertEqual(warnings, [
+            "角色代号 S1 重复，位置: characters[0], characters[3], characters[4]",
+            "角色代号 S2 重复，位置: characters[2], characters[5]",
+        ])
+
+    def test_distinct_and_missing_codes_are_not_duplicates(self):
+        project = make_project(make_prompt())
+        project["characters"] = [
+            {"code": "S1"}, {"code": "s1"}, {"code": "S10"}, {}, {}, {"code": ""},
+        ]
+        errors, warnings, _ = validate_and_export.validate_project(project)
+        self.assertEqual(errors, [])
+        self.assertEqual(warnings, [])
+
+    def test_no_codes_keeps_empty_list_warning(self):
+        for characters in ([], [{}, {"code": ""}]):
+            project = make_project(make_prompt())
+            project["characters"] = characters
+            errors, warnings, _ = validate_and_export.validate_project(project)
+            self.assertEqual(errors, [])
+            self.assertEqual(warnings, [
+                "characters 列表为空，建议定义 S1/S2 等角色外貌与声线锚点"
+            ])
 
 
 class UsePrevLastFrameValidationTest(unittest.TestCase):
