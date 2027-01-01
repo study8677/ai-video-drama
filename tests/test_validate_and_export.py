@@ -130,6 +130,37 @@ class MalformedDialogueTest(unittest.TestCase):
 
 
 class UsePrevLastFrameValidationTest(unittest.TestCase):
+    def test_initial_image_precedence_warning(self):
+        with_ref = validate_and_export.PICTURE_REF_LINE + "\n" + make_prompt()
+        cases = (
+            (True, "start.png", with_ref, True),
+            (True, "", with_ref, False),
+            (False, "start.png", with_ref, False),
+            (False, "", make_prompt(), False),
+        )
+        for use_prev, init_image, prompt, should_warn in cases:
+            with self.subTest(use_prev=use_prev, init_image=init_image):
+                project = make_project(make_prompt(), prompt)
+                project["shots"][1].update(
+                    use_prev_last_frame=use_prev, init_image=init_image
+                )
+                errors, warnings, _ = validate_and_export.validate_project(project)
+                self.assertEqual(errors, [])
+                if should_warn:
+                    self.assertEqual(len(warnings), 1)
+                    self.assertIn("[shot_2]", warnings[0])
+                    self.assertIn("上一镜头的尾帧可用时优先使用", warnings[0])
+                    self.assertIn("init_image", warnings[0])
+                else:
+                    self.assertEqual(warnings, [])
+
+    def test_both_inputs_on_first_shot_remain_an_error(self):
+        project = make_project(validate_and_export.PICTURE_REF_LINE + "\n" + make_prompt())
+        project["shots"][0].update(use_prev_last_frame=True, init_image="start.png")
+        errors, warnings, _ = validate_and_export.validate_project(project)
+        self.assertTrue(any("shot_1" in e and "use_prev_last_frame" in e for e in errors))
+        self.assertEqual(warnings, [])
+
     def test_boolean_values_are_accepted(self):
         for value in (True, False):
             followup = make_prompt()

@@ -80,9 +80,14 @@ def validate_project(data: dict) -> tuple[list[str], list[str], list[dict]]:
         frames = shot.get("video_frames", default_frames)
         dur_sec = frames / fps
 
-        # 1. 首镜衔接逻辑
+        # 1. 首帧参考与衔接逻辑
         if idx == 0 and use_prev:
             errors.append(f"[{sid}] 第 1 个镜头不能设置 use_prev_last_frame=true")
+        elif use_prev and init_img:
+            warnings.append(
+                f"[{sid}] 同时设置了 use_prev_last_frame=true 和 init_image，"
+                "上一镜头的尾帧可用时优先使用该帧，否则使用 init_image"
+            )
 
         # 2. 跨场景切换检查
         if idx > 0 and scene_id and prev_scene and scene_id != prev_scene and use_prev:
