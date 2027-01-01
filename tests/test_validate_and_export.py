@@ -16,7 +16,11 @@ validate_and_export = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(validate_and_export)
 
 CJK_2 = "\u4f60\u597d"
+CJK_12 = "\u5b57" * 12
+CJK_24 = "\u5b57" * 24
 CJK_30 = "\u5b57" * 30
+EXT_A = "\u3400"
+EXT_B = "\U00020bb7"
 VALID_TWO = f"<d>[Chinese] {CJK_2}</d>"
 MALFORMED_NO_CLOSE = f"<d>[Chinese] {CJK_30}"
 MALFORMED_NO_LANG = f"<d>{CJK_30}</d>"
@@ -127,6 +131,53 @@ class MalformedDialogueTest(unittest.TestCase):
                 validate_and_export.main()
             self.assertTrue(md_path.is_file())
             self.assertIn("[Shot 1]", md_path.read_text(encoding="utf-8"))
+
+
+class ExtendedIdeographTest(unittest.TestCase):
+    def test_each_ideograph_counts_once(self):
+        for text, expected in (
+            (CJK_2, 2),
+            (EXT_A, 1),
+            (EXT_B, 1),
+            (CJK_2 + EXT_B + EXT_A, 4),
+        ):
+            self.assertEqual(validate_and_export.count_cjk(text), expected, text)
+
+    def test_punctuation_latin_and_emoji_are_not_counted(self):
+        self.assertEqual(validate_and_export.count_cjk("Hello, " + CJK_2 + "\uff01\U0001f642 123"), 2)
+
+    def test_twenty_four_characters_pass_and_the_twenty_fifth_fails(self):
+        prompt = make_prompt(f"<d>[Chinese] {CJK_24}</d>")
+        errors, _, rows = validate_and_export.validate_project(make_project(prompt))
+        self.assertEqual(errors, [])
+        self.assertEqual(rows[0]["cjk"], 24)
+
+        prompt = make_prompt(f"<d>[Chinese] {CJK_24}{EXT_A}</d>")
+        errors, _, rows = validate_and_export.validate_project(make_project(prompt))
+        self.assertTrue(errors)
+        self.assertIn("25", errors[0])
+        self.assertEqual(rows[0]["cjk"], 25)
+
+    def test_the_count_adds_up_over_several_dialogue_blocks(self):
+        prompt = make_prompt(f"<d>[Chinese] {CJK_12}</d>", f"<d>[Chinese] {CJK_12}{EXT_B}</d>")
+        errors, _, rows = validate_and_export.validate_project(make_project(prompt))
+        self.assertTrue(errors)
+        self.assertEqual(rows[0]["cjk"], 25)
+
+    def test_an_invalid_shot_does_not_overwrite_the_markdown(self):
+        with tempfile.TemporaryDirectory() as td:
+            json_path = Path(td) / "episodes.json"
+            md_path = Path(td) / "03_\u5206\u955c\u811a\u672c.md"
+            md_path.write_text("OLD", encoding="utf-8")
+            data = make_project(make_prompt(f"<d>[Chinese] {CJK_24}{EXT_A}</d>"))
+            json_path.write_text(json.dumps(data), encoding="utf-8")
+            argv = [str(SCRIPT), str(json_path), "--sync-md"]
+            with mock.patch.object(sys, "argv", argv), \
+                    redirect_stdout(io.StringIO()):
+                with self.assertRaises(SystemExit) as ctx:
+                    validate_and_export.main()
+            self.assertEqual(ctx.exception.code, 1)
+            self.assertEqual(md_path.read_text(encoding="utf-8"), "OLD")
 
 
 class UsePrevLastFrameValidationTest(unittest.TestCase):
