@@ -15,6 +15,7 @@
 
 import json
 import os
+import re
 import subprocess
 import time
 from collections import defaultdict
@@ -126,9 +127,31 @@ def run_shot(shot: dict, prev_last_frame: Path | None):
     print(f"\n{'='*64}\n>>> 生成 {shot['title']} ({sid}) | {mode_str} | seed={shot['seed']}\n{'='*64}", flush=True)
 
     t0 = time.time()
+    log_keywords = (
+        "sampling",
+        "completed",
+        "error",
+        "Error",
+        "ERROR",
+        "save result",
+        "condition graph",
+    )
+    step_text = steps.strip()
+    progress_pattern = None
+    if step_text.isascii() and step_text.isdigit():
+        step_count = int(step_text)
+        if step_count >= 1:
+            milestones = dict.fromkeys((1, (step_count + 1) // 2, step_count))
+            milestone_expr = "|".join(str(m) for m in milestones)
+            progress_pattern = re.compile(
+                rf"(?<![0-9A-Za-z_/])(?<!\d\.)(?:{milestone_expr})/{step_count}(?![0-9A-Za-z_/])(?!\.\d)"
+            )
+
     proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, bufsize=1)
     for line in proc.stdout:
-        if any(k in line for k in ["sampling", "completed", "error", "Error", "ERROR", "save result", "1/20", "10/20", "20/20", "condition graph"]):
+        if any(k in line for k in log_keywords) or (
+            progress_pattern is not None and progress_pattern.search(line)
+        ):
             print(f"[{sid}] {line}", end="", flush=True)
     ret = proc.wait()
     elapsed = time.time() - t0
