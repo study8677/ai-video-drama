@@ -163,5 +163,57 @@ class UsePrevLastFrameValidationTest(unittest.TestCase):
         )
 
 
+class SeedValidationTest(unittest.TestCase):
+    def test_integer_seeds_are_accepted(self):
+        for value in (0, 1102, -1):
+            project = make_project(make_prompt())
+            project["shots"][0]["seed"] = value
+            errors, _, rows = validate_and_export.validate_project(project)
+            self.assertEqual(errors, [], value)
+            self.assertEqual(rows[0]["seed"], value)
+
+    def test_values_json_cannot_pass_to_the_renderer_are_rejected(self):
+        for value in (None, True, False, [], [7], {}, {"value": 7}):
+            project = make_project(make_prompt())
+            project["shots"][0]["seed"] = value
+            errors, _, _ = validate_and_export.validate_project(project)
+            self.assertTrue(
+                any("shot_1" in e and "seed" in e and "JSON 整数" in e for e in errors),
+                (value, errors),
+            )
+
+    def test_omitted_seed_still_reports_missing_required_key(self):
+        project = make_project(make_prompt())
+        del project["shots"][0]["seed"]
+        errors, _, _ = validate_and_export.validate_project(project)
+        self.assertTrue(
+            any("seed" in e and "缺少必填字段" in e for e in errors),
+            errors,
+        )
+
+    def test_an_unsupported_seed_stops_the_export_without_writing(self):
+        with tempfile.TemporaryDirectory() as td:
+            json_path = Path(td) / "episodes.json"
+            md_path = Path(td) / "03_\u5206\u955c\u811a\u672c.md"
+            project = make_project(make_prompt(VALID_TWO))
+            project["shots"][0]["seed"] = [1102]
+            json_path.write_text(json.dumps(project), encoding="utf-8")
+            md_path.write_text("kept", encoding="utf-8")
+
+            argv = [str(SCRIPT), str(json_path), "--sync-md"]
+            out = io.StringIO()
+            code = None
+            with mock.patch.object(sys, "argv", argv), redirect_stdout(out):
+                try:
+                    validate_and_export.main()
+                except SystemExit as exit_:
+                    code = exit_.code
+
+            self.assertEqual(code, 1)
+            self.assertIn("seed", out.getvalue())
+            # The storyboard that was already there is left alone.
+            self.assertEqual(md_path.read_text(encoding="utf-8"), "kept")
+
+
 if __name__ == "__main__":
     unittest.main()
