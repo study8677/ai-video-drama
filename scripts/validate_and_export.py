@@ -26,6 +26,15 @@ def count_cjk(text: str) -> int:
     return len(CJK_PATTERN.findall(text))
 
 
+def is_valid_init_image(value) -> bool:
+    """A usable first-frame path, or the legacy way of saying there is none."""
+    if value is None:
+        return True
+    if not isinstance(value, str):
+        return False
+    return value == "" or bool(value.strip())
+
+
 def validate_project(data: dict) -> tuple[list[str], list[str], list[dict]]:
     errors: list[str] = []
     warnings: list[str] = []
@@ -75,6 +84,11 @@ def validate_project(data: dict) -> tuple[list[str], list[str], list[dict]]:
             raw_use_prev = False
         use_prev = raw_use_prev
         init_img = shot.get("init_image")
+        if not is_valid_init_image(init_img):
+            errors.append(
+                f"[{sid}] shots[{idx}].init_image 必须是首帧图片的路径字符串，可省略、为 null 或为空字符串，当前为 {init_img!r}"
+            )
+            init_img = None
         prompt = shot.get("prompt", "")
         scene_id = shot.get("scene_id", "")
         frames = shot.get("video_frames", default_frames)

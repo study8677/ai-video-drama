@@ -129,6 +129,144 @@ class MalformedDialogueTest(unittest.TestCase):
             self.assertIn("[Shot 1]", md_path.read_text(encoding="utf-8"))
 
 
+INIT_IMAGE_MESSAGE = "init_image 必须是首帧图片的路径字符串"
+
+
+def init_image_errors(errors):
+    return [e for e in errors if INIT_IMAGE_MESSAGE in e]
+
+
+class InitImageValidationTest(unittest.TestCase):
+    def test_absent_null_and_legacy_empty_are_accepted(self):
+        for value in (), (None,), ("",):
+            project = make_project(make_prompt())
+            if value:
+                project["shots"][0]["init_image"] = value[0]
+            errors, _, _ = validate_and_export.validate_project(project)
+            self.assertEqual(init_image_errors(errors), [], value)
+
+    def test_path_strings_are_accepted(self):
+        for value in ("assets/first.png", "  assets/first.png  ", "首帧/开场.png"):
+            project = make_project(make_prompt(f"{validate_and_export.PICTURE_REF_LINE}\n"))
+            project["shots"][0]["init_image"] = value
+            errors, _, _ = validate_and_export.validate_project(project)
+            self.assertEqual(init_image_errors(errors), [], value)
+
+    def test_values_that_are_not_paths_are_rejected(self):
+        for value in (True, False, 0, 1, 1.5, [], ["assets/first.png"], {}, {"path": "a.png"}):
+            project = make_project(make_prompt())
+            project["shots"][0]["init_image"] = value
+            errors, _, _ = validate_and_export.validate_project(project)
+            self.assertEqual(
+                init_image_errors(errors),
+                [
+                    f"[shot_1] shots[0].{INIT_IMAGE_MESSAGE}，"
+                    f"可省略、为 null 或为空字符串，当前为 {value!r}"
+                ],
+                value,
+            )
+
+    def test_whitespace_only_paths_are_rejected(self):
+        for value in (" ", "   ", "\t", "\n", "\u3000"):
+            project = make_project(make_prompt())
+            project["shots"][0]["init_image"] = value
+            errors, _, _ = validate_and_export.validate_project(project)
+            self.assertEqual(len(init_image_errors(errors)), 1, value)
+
+    def test_every_invalid_shot_is_reported(self):
+        project = make_project(make_prompt(), make_prompt())
+        project["shots"][0]["init_image"] = 7
+        project["shots"][1]["init_image"] = "   "
+        errors, _, _ = validate_and_export.validate_project(project)
+        self.assertEqual(
+            [e.split("]")[0] for e in init_image_errors(errors)], ["[shot_1", "[shot_2"]
+        )
+
+    def test_a_repeated_id_still_points_at_the_shot_that_holds_the_field(self):
+        # Two shots share the ID, so the ID alone cannot say which init_image is
+        # wrong: the position in shots[] has to carry it.
+        project = make_project(make_prompt(), make_prompt())
+        project["shots"][0]["id"] = "shot_7"
+        project["shots"][1]["id"] = "shot_7"
+        project["shots"][0]["shot_index"] = 1
+        project["shots"][1]["shot_index"] = 3
+        project["shots"][0]["init_image"] = 7
+        project["shots"][1]["init_image"] = ["assets/first.png"]
+
+        errors, _, _ = validate_and_export.validate_project(project)
+
+        self.assertEqual(
+            init_image_errors(errors),
+            [
+                "[shot_7] shots[0].init_image 必须是首帧图片的路径字符串，"
+                "可省略、为 null 或为空字符串，当前为 7",
+                "[shot_7] shots[1].init_image 必须是首帧图片的路径字符串，"
+                "可省略、为 null 或为空字符串，当前为 ['assets/first.png']",
+            ],
+        )
+        self.assertIn("[shot_7] 镜头 ID 重复", errors)
+
+    def test_the_field_location_follows_a_non_sequential_id(self):
+        project = make_project(make_prompt(), make_prompt())
+        project["shots"][0]["id"] = "shot_9"
+        project["shots"][1]["id"] = "shot_2"
+        project["shots"][1]["init_image"] = {"path": "a.png"}
+
+        errors, _, _ = validate_and_export.validate_project(project)
+
+        self.assertEqual(
+            [e.split(" ")[0] + " " + e.split(" ")[1] for e in init_image_errors(errors)],
+            ["[shot_2] shots[1].init_image"],
+        )
+
+    def test_a_valid_positive_fixture_reports_no_errors(self):
+        # The shipped projects are the positive fixtures: nothing about them is
+        # reported, so the new location only shows up on real mistakes.
+        projects = sorted((ROOT / "projects").glob("*/episodes.json"))
+        self.assertTrue(projects)
+        for path in projects:
+            data = json.loads(path.read_text(encoding="utf-8"))
+            errors, _, rows = validate_and_export.validate_project(data)
+            self.assertEqual(errors, [], path)
+            self.assertEqual(len(rows), len(data["shots"]), path)
+
+        picture_prompt = make_prompt(validate_and_export.PICTURE_REF_LINE + "\n")
+        with_path = make_project(picture_prompt)
+        with_path["shots"][0]["init_image"] = "assets/first.png"
+        errors, _, _ = validate_and_export.validate_project(with_path)
+        self.assertEqual(errors, [])
+
+    def test_a_rejected_path_does_not_expect_a_picture(self):
+        # An unusable path is not a reason to demand a <Picture 1> declaration.
+        project = make_project(make_prompt())
+        project["shots"][0]["init_image"] = ["assets/first.png"]
+        errors, _, _ = validate_and_export.validate_project(project)
+        self.assertEqual(len(init_image_errors(errors)), 1)
+        self.assertEqual([e for e in errors if "<Picture 1>" in e], [])
+
+    def test_an_unsupported_path_stops_the_export_without_writing(self):
+        with tempfile.TemporaryDirectory() as td:
+            json_path = Path(td) / "episodes.json"
+            md_path = Path(td) / "03_\u5206\u955c\u811a\u672c.md"
+            project = make_project(make_prompt(VALID_TWO))
+            project["shots"][0]["init_image"] = {"path": "a.png"}
+            json_path.write_text(json.dumps(project), encoding="utf-8")
+            md_path.write_text("kept", encoding="utf-8")
+
+            argv = [str(SCRIPT), str(json_path), "--sync-md"]
+            out = io.StringIO()
+            code = None
+            with mock.patch.object(sys, "argv", argv), redirect_stdout(out):
+                try:
+                    validate_and_export.main()
+                except SystemExit as exit_:
+                    code = exit_.code
+
+            self.assertEqual(code, 1)
+            self.assertIn("init_image", out.getvalue())
+            self.assertEqual(md_path.read_text(encoding="utf-8"), "kept")
+
+
 class UsePrevLastFrameValidationTest(unittest.TestCase):
     def test_boolean_values_are_accepted(self):
         for value in (True, False):
