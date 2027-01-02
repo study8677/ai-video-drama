@@ -37,6 +37,13 @@ def validate_project(data: dict) -> tuple[list[str], list[str], list[dict]]:
     if errors:
         return errors, warnings, rows
 
+    # 项目名与视觉风格会原样写进 Markdown 的标题与风格行，所以只能是字符串。
+    for field in ("project_name", "style_prefix"):
+        if not isinstance(data[field], str):
+            errors.append(f"{field} 必须是字符串，不能是 {data[field]!r}")
+    if errors:
+        return errors, warnings, rows
+
     vcfg = data["video_config"]
     fps = vcfg.get("fps", 24)
     default_frames = vcfg.get("video_frames", 124)

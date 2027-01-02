@@ -129,6 +129,67 @@ class MalformedDialogueTest(unittest.TestCase):
             self.assertIn("[Shot 1]", md_path.read_text(encoding="utf-8"))
 
 
+class TopLevelTextTest(unittest.TestCase):
+    FIELDS = ("project_name", "style_prefix")
+
+    def test_valid_text_is_accepted(self):
+        for value in ("test", "夜班便利店", "Neo-noir, 35mm film", " "):
+            for field in self.FIELDS:
+                project = make_project(make_prompt())
+                project[field] = value
+                errors, _, _ = validate_and_export.validate_project(project)
+                self.assertEqual(errors, [], (field, value))
+
+    def test_the_empty_string_keeps_its_old_meaning(self):
+        for field in self.FIELDS:
+            project = make_project(make_prompt())
+            project[field] = ""
+            errors, _, _ = validate_and_export.validate_project(project)
+            self.assertEqual(errors, [], field)
+
+    def test_values_that_are_not_text_are_rejected(self):
+        for value in (None, 3, 2.5, True, False, [], ["夜班便利店"], {}, {"name": "x"}):
+            for field in self.FIELDS:
+                project = make_project(make_prompt())
+                project[field] = value
+                errors, _, _ = validate_and_export.validate_project(project)
+                self.assertEqual(
+                    errors, [f"{field} 必须是字符串，不能是 {value!r}"], (field, value)
+                )
+
+    def test_both_fields_are_reported_together(self):
+        project = make_project(make_prompt())
+        project["project_name"] = None
+        project["style_prefix"] = 7
+        errors, _, _ = validate_and_export.validate_project(project)
+        self.assertEqual(
+            errors,
+            ["project_name 必须是字符串，不能是 None", "style_prefix 必须是字符串，不能是 7"],
+        )
+
+    def test_an_unsupported_name_stops_the_export_without_writing(self):
+        with tempfile.TemporaryDirectory() as td:
+            json_path = Path(td) / "episodes.json"
+            md_path = Path(td) / "03_\u5206\u955c\u811a\u672c.md"
+            project = make_project(make_prompt(VALID_TWO))
+            project["style_prefix"] = ["neo-noir"]
+            json_path.write_text(json.dumps(project), encoding="utf-8")
+            md_path.write_text("kept", encoding="utf-8")
+
+            argv = [str(SCRIPT), str(json_path), "--sync-md"]
+            out = io.StringIO()
+            code = None
+            with mock.patch.object(sys, "argv", argv), redirect_stdout(out):
+                try:
+                    validate_and_export.main()
+                except SystemExit as exit_:
+                    code = exit_.code
+
+            self.assertEqual(code, 1)
+            self.assertIn("style_prefix", out.getvalue())
+            self.assertEqual(md_path.read_text(encoding="utf-8"), "kept")
+
+
 class UsePrevLastFrameValidationTest(unittest.TestCase):
     def test_boolean_values_are_accepted(self):
         for value in (True, False):
