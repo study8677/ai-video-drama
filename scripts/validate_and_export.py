@@ -73,7 +73,8 @@ def validate_project(data: dict) -> tuple[list[str], list[str], list[dict]]:
         for field in OPTIONAL_TEXT_FIELDS:
             value = shot.get(field)
             if value is not None and not isinstance(value, str):
-                errors.append(f"[{sid}] {field} 必须是字符串，当前为 {value!r}")
+                # The shot id can repeat, so the position in the list is named too.
+                errors.append(f"[{sid}] shots[{idx}].{field} 必须是字符串，当前为 {value!r}")
 
         raw_use_prev = shot.get("use_prev_last_frame", False)
         if not isinstance(raw_use_prev, bool):

@@ -154,7 +154,10 @@ class DialogueZhValidationTest(unittest.TestCase):
     def test_a_shot_without_the_field_still_uses_the_prompt_dialogue(self):
         project = make_project(make_prompt(VALID_TWO))
         markdown = validate_and_export.render_storyboard_md(project)
-        self.assertIn("你好", markdown)
+        # The overview falls back to the prompt, the detail line keeps its placeholder.
+        row = next(line for line in markdown.splitlines() if line.startswith("| `shot_1`"))
+        self.assertTrue(row.endswith("| 你好 |"), row)
+        self.assertIn("- **中文台词**：—", markdown)
 
     def test_values_that_are_not_text_are_rejected(self):
         for value in (False, True, 0, 3, 2.5, [], ["你好"], {}, {"text": "你好"}):
@@ -162,7 +165,7 @@ class DialogueZhValidationTest(unittest.TestCase):
             project["shots"][0]["dialogue_zh"] = value
             errors, _, _ = validate_and_export.validate_project(project)
             self.assertEqual(
-                errors, [f"[shot_1] dialogue_zh 必须是字符串，当前为 {value!r}"], value
+                errors, [f"[shot_1] shots[0].dialogue_zh 必须是字符串，当前为 {value!r}"], value
             )
 
     def test_every_invalid_shot_is_reported(self):
@@ -173,8 +176,23 @@ class DialogueZhValidationTest(unittest.TestCase):
         self.assertEqual(
             errors,
             [
-                "[shot_1] dialogue_zh 必须是字符串，当前为 False",
-                "[shot_2] dialogue_zh 必须是字符串，当前为 0",
+                "[shot_1] shots[0].dialogue_zh 必须是字符串，当前为 False",
+                "[shot_2] shots[1].dialogue_zh 必须是字符串，当前为 0",
+            ],
+        )
+
+    def test_two_shots_with_the_same_id_stay_distinguishable(self):
+        project = make_project(make_prompt(), make_prompt())
+        for shot in project["shots"]:
+            shot["id"] = "dup"
+        project["shots"][0]["dialogue_zh"] = False
+        project["shots"][1]["dialogue_zh"] = []
+        errors, _, _ = validate_and_export.validate_project(project)
+        self.assertEqual(
+            [e for e in errors if "dialogue_zh" in e],
+            [
+                "[dup] shots[0].dialogue_zh 必须是字符串，当前为 False",
+                "[dup] shots[1].dialogue_zh 必须是字符串，当前为 []",
             ],
         )
 
