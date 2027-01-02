@@ -232,7 +232,11 @@ def main():
 
     if args.sync_md:
         md_path = args.json_path.parent / "03_分镜脚本.md"
-        md_path.write_text(render_storyboard_md(data), encoding="utf-8")
+        try:
+            md_path.write_text(render_storyboard_md(data), encoding="utf-8")
+        except OSError as exc:
+            print(f"❌ 无法写入分镜文档 {md_path}: {exc}", file=sys.stderr)
+            sys.exit(1)
         print(f"📝 已同步更新分镜文档: {md_path}")
 
 

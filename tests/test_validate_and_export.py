@@ -4,7 +4,7 @@ import json
 import sys
 import tempfile
 import unittest
-from contextlib import redirect_stdout
+from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
 from unittest import mock
 
@@ -127,6 +127,97 @@ class MalformedDialogueTest(unittest.TestCase):
                 validate_and_export.main()
             self.assertTrue(md_path.is_file())
             self.assertIn("[Shot 1]", md_path.read_text(encoding="utf-8"))
+
+
+class MarkdownSyncFailureTest(unittest.TestCase):
+    """A write that goes wrong is a message and status 1, never a traceback."""
+
+    MD_NAME = "03_分镜脚本.md"
+
+    def run_main(self, json_path, *extra):
+        argv = [str(SCRIPT), str(json_path), *extra]
+        out, err = io.StringIO(), io.StringIO()
+        code = None
+        with mock.patch.object(sys, "argv", argv), \
+                redirect_stdout(out), redirect_stderr(err):
+            try:
+                validate_and_export.main()
+            except SystemExit as exit_:
+                code = exit_.code
+        return code, out.getvalue(), err.getvalue()
+
+    def write_project(self, directory, data=None):
+        json_path = Path(directory) / "episodes.json"
+        data = data if data is not None else make_project(make_prompt(VALID_TWO))
+        json_path.write_text(json.dumps(data), encoding="utf-8")
+        return json_path
+
+    def test_a_directory_in_place_of_the_document_is_reported(self):
+        with tempfile.TemporaryDirectory() as td:
+            json_path = self.write_project(td)
+            md_path = Path(td) / self.MD_NAME
+            md_path.mkdir()
+
+            code, out, err = self.run_main(json_path, "--sync-md")
+
+            self.assertEqual(code, 1)
+            self.assertIn(str(md_path), err)
+            self.assertNotIn("Traceback", err)
+            self.assertNotIn("📝", out)
+            # The validation messages stay: the storyboard itself was fine.
+            self.assertIn("✅", out)
+
+    def test_a_refused_write_is_reported_with_its_reason(self):
+        with tempfile.TemporaryDirectory() as td:
+            json_path = self.write_project(td)
+            md_path = Path(td) / self.MD_NAME
+            refusal = OSError(28, "No space left on device")
+
+            with mock.patch.object(Path, "write_text", side_effect=refusal):
+                code, out, err = self.run_main(json_path, "--sync-md")
+
+            self.assertEqual(code, 1)
+            self.assertIn(str(md_path), err)
+            self.assertIn("No space left on device", err)
+            self.assertNotIn("Traceback", err)
+            self.assertNotIn("📝", out)
+            self.assertFalse(md_path.exists())
+
+    def test_a_validation_error_is_reported_before_the_document(self):
+        with tempfile.TemporaryDirectory() as td:
+            data = make_project(make_prompt(VALID_TWO, MALFORMED_NO_CLOSE))
+            json_path = self.write_project(td, data)
+            md_path = Path(td) / self.MD_NAME
+
+            code, out, err = self.run_main(json_path, "--sync-md")
+
+            self.assertEqual(code, 1)
+            self.assertFalse(md_path.exists())
+            self.assertEqual(err, "")
+
+    def test_the_document_is_left_alone_without_the_flag(self):
+        with tempfile.TemporaryDirectory() as td:
+            json_path = self.write_project(td)
+            md_path = Path(td) / self.MD_NAME
+            md_path.write_text("kept", encoding="utf-8")
+
+            code, out, _ = self.run_main(json_path)
+
+            self.assertIsNone(code)
+            self.assertEqual(md_path.read_text(encoding="utf-8"), "kept")
+            self.assertNotIn(str(md_path), out)
+
+    def test_a_written_document_is_announced_once(self):
+        with tempfile.TemporaryDirectory() as td:
+            json_path = self.write_project(td)
+            md_path = Path(td) / self.MD_NAME
+
+            code, out, err = self.run_main(json_path, "--sync-md")
+
+            self.assertIsNone(code)
+            self.assertEqual(err, "")
+            self.assertEqual(out.count(str(md_path)), 1)
+            self.assertTrue(md_path.is_file())
 
 
 class UsePrevLastFrameValidationTest(unittest.TestCase):
