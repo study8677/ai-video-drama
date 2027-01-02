@@ -176,6 +176,8 @@ def render_storyboard_md(data: dict) -> str:
         lines.extend([
             f"## {s['id']}｜{s['title']}",
             "",
+            # The index as the JSON holds it, so a custom id can be compared with it.
+            f"- **镜头序号**：`{s['shot_index']}`",
             f"- **场景**：`{s.get('scene_id', '-')}` ｜ **衔接模式**：{mode} ｜ **Seed**：`{s['seed']}`",
             f"- **画面概要**：{s.get('summary_zh', '—')}",
             f"- **中文台词**：{s.get('dialogue_zh', '—')}",
