@@ -160,7 +160,7 @@ class InitImageValidationTest(unittest.TestCase):
             self.assertEqual(
                 init_image_errors(errors),
                 [
-                    f"[shot_1] {INIT_IMAGE_MESSAGE}，"
+                    f"[shot_1] shots[0].{INIT_IMAGE_MESSAGE}，"
                     f"可省略、为 null 或为空字符串，当前为 {value!r}"
                 ],
                 value,
@@ -181,6 +181,60 @@ class InitImageValidationTest(unittest.TestCase):
         self.assertEqual(
             [e.split("]")[0] for e in init_image_errors(errors)], ["[shot_1", "[shot_2"]
         )
+
+    def test_a_repeated_id_still_points_at_the_shot_that_holds_the_field(self):
+        # Two shots share the ID, so the ID alone cannot say which init_image is
+        # wrong: the position in shots[] has to carry it.
+        project = make_project(make_prompt(), make_prompt())
+        project["shots"][0]["id"] = "shot_7"
+        project["shots"][1]["id"] = "shot_7"
+        project["shots"][0]["shot_index"] = 1
+        project["shots"][1]["shot_index"] = 3
+        project["shots"][0]["init_image"] = 7
+        project["shots"][1]["init_image"] = ["assets/first.png"]
+
+        errors, _, _ = validate_and_export.validate_project(project)
+
+        self.assertEqual(
+            init_image_errors(errors),
+            [
+                "[shot_7] shots[0].init_image 必须是首帧图片的路径字符串，"
+                "可省略、为 null 或为空字符串，当前为 7",
+                "[shot_7] shots[1].init_image 必须是首帧图片的路径字符串，"
+                "可省略、为 null 或为空字符串，当前为 ['assets/first.png']",
+            ],
+        )
+        self.assertIn("[shot_7] 镜头 ID 重复", errors)
+
+    def test_the_field_location_follows_a_non_sequential_id(self):
+        project = make_project(make_prompt(), make_prompt())
+        project["shots"][0]["id"] = "shot_9"
+        project["shots"][1]["id"] = "shot_2"
+        project["shots"][1]["init_image"] = {"path": "a.png"}
+
+        errors, _, _ = validate_and_export.validate_project(project)
+
+        self.assertEqual(
+            [e.split(" ")[0] + " " + e.split(" ")[1] for e in init_image_errors(errors)],
+            ["[shot_2] shots[1].init_image"],
+        )
+
+    def test_a_valid_positive_fixture_reports_no_errors(self):
+        # The shipped projects are the positive fixtures: nothing about them is
+        # reported, so the new location only shows up on real mistakes.
+        projects = sorted((ROOT / "projects").glob("*/episodes.json"))
+        self.assertTrue(projects)
+        for path in projects:
+            data = json.loads(path.read_text(encoding="utf-8"))
+            errors, _, rows = validate_and_export.validate_project(data)
+            self.assertEqual(errors, [], path)
+            self.assertEqual(len(rows), len(data["shots"]), path)
+
+        picture_prompt = make_prompt(validate_and_export.PICTURE_REF_LINE + "\n")
+        with_path = make_project(picture_prompt)
+        with_path["shots"][0]["init_image"] = "assets/first.png"
+        errors, _, _ = validate_and_export.validate_project(with_path)
+        self.assertEqual(errors, [])
 
     def test_a_rejected_path_does_not_expect_a_picture(self):
         # An unusable path is not a reason to demand a <Picture 1> declaration.

@@ -86,7 +86,7 @@ def validate_project(data: dict) -> tuple[list[str], list[str], list[dict]]:
         init_img = shot.get("init_image")
         if not is_valid_init_image(init_img):
             errors.append(
-                f"[{sid}] init_image 必须是首帧图片的路径字符串，可省略、为 null 或为空字符串，当前为 {init_img!r}"
+                f"[{sid}] shots[{idx}].init_image 必须是首帧图片的路径字符串，可省略、为 null 或为空字符串，当前为 {init_img!r}"
             )
             init_img = None
         prompt = shot.get("prompt", "")
