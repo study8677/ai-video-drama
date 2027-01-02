@@ -82,8 +82,8 @@ class StoryboardPromptFenceTest(unittest.TestCase):
             original = json.dumps(data, ensure_ascii=False).encode("utf-8")
             json_path.write_bytes(original)
             result = subprocess.run(
-                [sys.executable, str(SCRIPT), str(json_path), "--sync-md"],
-                capture_output=True, text=True,
+                [sys.executable, "-X", "utf8", str(SCRIPT), str(json_path), "--sync-md"],
+                capture_output=True, encoding="utf-8",
             )
             self.assertEqual(result.returncode, 0, result.stderr)
             self.assertEqual(json_path.read_bytes(), original)
