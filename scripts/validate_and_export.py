@@ -21,6 +21,9 @@ DIALOGUE_PATTERN = re.compile(r"<d>\s*\[Chinese\]\s*(.*?)\s*</d>", re.DOTALL)
 CJK_PATTERN = re.compile(r"[\u4e00-\u9fff]")
 SPEAKER_PATTERN = re.compile(r"\((S\d+)\)")
 
+# 这两个可选字段会原样写进分镜正文，缺省时用占位符，显式给了就必须是字符串。
+SHOT_DETAIL_TEXT_FIELDS = ("summary_zh", "end_frame_anchor_zh")
+
 
 def count_cjk(text: str) -> int:
     return len(CJK_PATTERN.findall(text))
@@ -66,6 +69,10 @@ def validate_project(data: dict) -> tuple[list[str], list[str], list[dict]]:
         if sid in seen_ids:
             errors.append(f"[{sid}] 镜头 ID 重复")
         seen_ids.add(sid)
+
+        for field in SHOT_DETAIL_TEXT_FIELDS:
+            if field in shot and not isinstance(shot[field], str):
+                errors.append(f"[{sid}] {field} 必须是字符串，当前为 {shot[field]!r}")
 
         raw_use_prev = shot.get("use_prev_last_frame", False)
         if not isinstance(raw_use_prev, bool):
