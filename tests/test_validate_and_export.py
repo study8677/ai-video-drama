@@ -129,6 +129,80 @@ class MalformedDialogueTest(unittest.TestCase):
             self.assertIn("[Shot 1]", md_path.read_text(encoding="utf-8"))
 
 
+INTERLEAVED = "交错出现"
+
+
+def interleaved_project(episodes, continuity, prompts=None):
+    project = make_project(*([make_prompt()] * len(episodes)))
+    for index, episode in enumerate(episodes):
+        project["shots"][index]["id"] = f"EP{episode}-{index}"
+        project["shots"][index]["episode"] = episode
+        project["shots"][index]["use_prev_last_frame"] = continuity[index]
+        if prompts and prompts[index]:
+            project["shots"][index]["prompt"] = prompts[index]
+    return project
+
+
+class InterleavedEpisodeTest(unittest.TestCase):
+    def interleaving_warnings(self, warnings):
+        return [w for w in warnings if INTERLEAVED in w]
+
+    def test_a_resumed_episode_names_both_predecessors(self):
+        project = interleaved_project(
+            [1, 2, 1],
+            [False, False, True],
+            [None, None, make_prompt(f"{validate_and_export.PICTURE_REF_LINE}\n")],
+        )
+        _, warnings, rows = validate_and_export.validate_project(project)
+        self.assertEqual(
+            self.interleaving_warnings(warnings),
+            [
+                "[EP1-2] 第 1 集在输入中交错出现：输入顺序的上一镜是 EP2-1（第 2 集），"
+                "本集上一镜是 EP1-0，use_prev_last_frame=true 会衔接 EP2-1 的尾帧而不是本集的上一镜，"
+                "请确认镜头顺序"
+            ],
+        )
+        # The input order itself is untouched.
+        self.assertEqual([row["id"] for row in rows], ["EP1-0", "EP2-1", "EP1-2"])
+
+    def test_a_later_shot_of_the_same_episode_is_not_warned_about(self):
+        picture = f"{validate_and_export.PICTURE_REF_LINE}\n"
+        project = interleaved_project(
+            [1, 1, 2, 2],
+            [False, True, False, True],
+            [None, make_prompt(picture), None, make_prompt(picture)],
+        )
+        _, warnings, _ = validate_and_export.validate_project(project)
+        self.assertEqual(self.interleaving_warnings(warnings), [])
+
+    def test_a_resumed_episode_without_continuity_is_not_warned_about(self):
+        project = interleaved_project([1, 2, 1], [False, False, False])
+        _, warnings, _ = validate_and_export.validate_project(project)
+        self.assertEqual(self.interleaving_warnings(warnings), [])
+
+    def test_the_first_shot_of_an_episode_is_not_warned_about(self):
+        project = interleaved_project(
+            [1, 2],
+            [False, True],
+            [None, make_prompt(f"{validate_and_export.PICTURE_REF_LINE}\n")],
+        )
+        _, warnings, _ = validate_and_export.validate_project(project)
+        self.assertEqual(self.interleaving_warnings(warnings), [])
+
+    def test_two_returning_episodes_each_get_one_warning(self):
+        picture = f"{validate_and_export.PICTURE_REF_LINE}\n"
+        project = interleaved_project(
+            [1, 2, 1, 2],
+            [False, False, True, True],
+            [None, None, make_prompt(picture), make_prompt(picture)],
+        )
+        _, warnings, _ = validate_and_export.validate_project(project)
+        self.assertEqual(
+            [w.split("]")[0] for w in self.interleaving_warnings(warnings)],
+            ["[EP1-2", "[EP2-3"],
+        )
+
+
 class UsePrevLastFrameValidationTest(unittest.TestCase):
     def test_boolean_values_are_accepted(self):
         for value in (True, False):

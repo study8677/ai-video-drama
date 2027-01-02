@@ -56,6 +56,10 @@ def validate_project(data: dict) -> tuple[list[str], list[str], list[dict]]:
 
     seen_ids = set()
     prev_scene = None
+    prev_episode = None
+    prev_episode_key = None
+    prev_shot_id = None
+    last_shot_in_episode: dict[str, str] = {}
 
     for idx, shot in enumerate(shots):
         sid = shot.get("id", f"<missing_id_{idx}>")
@@ -91,7 +95,20 @@ def validate_project(data: dict) -> tuple[list[str], list[str], list[dict]]:
             )
         prev_scene = scene_id
 
-        # 3. <Picture 1> 声明一致性
+        # 3. 交错分集下恢复同一集：链式衔接取的是输入顺序里的上一镜，不是本集的上一镜
+        episode = shot.get("episode")
+        episode_key = repr(episode)
+        if use_prev and idx > 0 and prev_episode_key != episode_key and episode_key in last_shot_in_episode:
+            warnings.append(
+                f"[{sid}] 第 {episode} 集在输入中交错出现：输入顺序的上一镜是 {prev_shot_id}（第 {prev_episode} 集），"
+                f"本集上一镜是 {last_shot_in_episode[episode_key]}，use_prev_last_frame=true 会衔接 {prev_shot_id} 的尾帧而不是本集的上一镜，请确认镜头顺序"
+            )
+        prev_episode_key = episode_key
+        prev_episode = episode
+        prev_shot_id = sid
+        last_shot_in_episode[episode_key] = sid
+
+        # 4. <Picture 1> 声明一致性
         has_pic_ref = "<Picture 1>" in prompt
         expects_pic = use_prev or bool(init_img)
         if expects_pic and not has_pic_ref:
@@ -103,7 +120,7 @@ def validate_project(data: dict) -> tuple[list[str], list[str], list[dict]]:
         if not expects_pic and has_pic_ref:
             errors.append(f"[{sid}] 未启用首帧参考，但 prompt 中出现了 <Picture 1>，会误导模型")
 
-        # 4. MiniMax-H3 三段式结构检查
+        # 5. MiniMax-H3 三段式结构检查
         for section in ("integrated_multimodal_description:", "overall_soundscape:", "non_diegetic_music:"):
             if section not in prompt:
                 errors.append(f"[{sid}] prompt 缺少 MiniMax-H3 必备段落: {section}")
@@ -111,7 +128,7 @@ def validate_project(data: dict) -> tuple[list[str], list[str], list[dict]]:
         if "[Shot 1]" not in prompt:
             warnings.append(f"[{sid}] 建议在 integrated_multimodal_description: 后保留 [Shot 1] 标记")
 
-        # 5. 中文台词标签与字数检查
+        # 6. 中文台词标签与字数检查
         dialogues = DIALOGUE_PATTERN.findall(prompt)
         if (prompt.count("<d>") != len(dialogues)
                 or prompt.count("</d>") != len(dialogues)):
@@ -124,7 +141,7 @@ def validate_project(data: dict) -> tuple[list[str], list[str], list[dict]]:
         elif total_cjk > max_recommended:
             warnings.append(f"[{sid}] 台词中文共 {total_cjk} 字，略高于推荐值({max_recommended}字)，建议精简以留出表演气口")
 
-        # 6. 角色代号一致性检查
+        # 7. 角色代号一致性检查
         used_speakers = sorted(set(SPEAKER_PATTERN.findall(prompt)))
         for sp in used_speakers:
             if char_codes and sp not in char_codes:
