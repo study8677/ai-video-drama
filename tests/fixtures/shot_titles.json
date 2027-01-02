@@ -1,0 +1,4 @@
+{
+  "invalid": [null, [], {"name": "Opening"}, 0, 2.5, true, false],
+  "valid": ["初次见面", "Opening scene", "Καλημέρα 🌙", ""]
+}

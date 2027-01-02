@@ -163,5 +163,52 @@ class UsePrevLastFrameValidationTest(unittest.TestCase):
         )
 
 
+class ShotTitleValidationTest(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        fixture = Path(__file__).with_name("fixtures") / "shot_titles.json"
+        cls.titles = json.loads(fixture.read_text(encoding="utf-8"))
+
+    def test_non_string_title_error_identifies_the_shot_and_field(self):
+        for value in self.titles["invalid"]:
+            with self.subTest(title=value):
+                project = make_project(make_prompt(), make_prompt())
+                project["shots"][1]["title"] = value
+                errors, _, _ = validate_and_export.validate_project(project)
+                self.assertTrue(any(
+                    ("shot_2" in error or "第 2 个镜头" in error or "shots[1]" in error)
+                    and ("title" in error.lower() or "标题" in error)
+                    for error in errors
+                ), errors)
+
+    def test_string_titles_survive_validation_and_markdown_export(self):
+        for title in self.titles["valid"]:
+            with self.subTest(title=title):
+                project = make_project(make_prompt())
+                project["shots"][0]["title"] = title
+                errors, _, rows = validate_and_export.validate_project(project)
+                self.assertEqual(errors, [])
+                self.assertEqual(rows[0]["title"], title)
+                markdown = validate_and_export.render_storyboard_md(project)
+                self.assertIn(f"## shot_1｜{title}", markdown.splitlines())
+                self.assertIn(f"| `shot_1` | {title} |", markdown)
+
+    def test_invalid_title_sync_preserves_existing_markdown(self):
+        with tempfile.TemporaryDirectory() as td:
+            json_path = Path(td) / "episodes.json"
+            md_path = Path(td) / "03_分镜脚本.md"
+            project = make_project(make_prompt())
+            project["shots"][0]["title"] = None
+            json_path.write_text(json.dumps(project), encoding="utf-8")
+            original = b"# Existing storyboard\r\n"
+            md_path.write_bytes(original)
+            argv = [str(SCRIPT), str(json_path), "--sync-md"]
+            with mock.patch.object(sys, "argv", argv), redirect_stdout(io.StringIO()):
+                with self.assertRaises(SystemExit) as ctx:
+                    validate_and_export.main()
+            self.assertNotIn(ctx.exception.code, (None, 0))
+            self.assertEqual(md_path.read_bytes(), original)
+
+
 if __name__ == "__main__":
     unittest.main()
