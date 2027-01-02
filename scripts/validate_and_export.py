@@ -74,6 +74,11 @@ def validate_project(data: dict) -> tuple[list[str], list[str], list[dict]]:
             )
             raw_use_prev = False
         use_prev = raw_use_prev
+        raw_seed = shot.get("seed")
+        if "seed" in shot and (raw_seed is None or isinstance(raw_seed, (bool, list, dict))):
+            errors.append(
+                f"[{sid}] seed 必须是 JSON 整数，不能是 null、true/false、数组或对象，当前为 {raw_seed!r}"
+            )
         init_img = shot.get("init_image")
         prompt = shot.get("prompt", "")
         scene_id = shot.get("scene_id", "")
