@@ -129,6 +129,82 @@ class MalformedDialogueTest(unittest.TestCase):
             self.assertIn("[Shot 1]", md_path.read_text(encoding="utf-8"))
 
 
+EMPTY_BODY = "<d>[Chinese] </d>"
+
+
+def empty_block(body):
+    return f"<d>[Chinese] {body} </d>"
+
+
+class EmptyDialogueTest(unittest.TestCase):
+    def test_whitespace_only_blocks_are_warned_about(self):
+        for body in ("", " ", "  \t\t ", "\n\n", "\u3000\u3000"):
+            errors, warnings, rows = validate_and_export.validate_project(
+                make_project(make_prompt(empty_block(body)))
+            )
+            self.assertEqual(errors, [], body)
+            self.assertEqual(
+                [w for w in warnings if "空的中文台词块" in w],
+                [
+                    "[shot_1] 检测到 1 个空的中文台词块 <d>[Chinese] </d>，"
+                    "正文为空，请补充台词或删除空标签"
+                ],
+                body,
+            )
+            self.assertEqual(rows[0]["cjk"], 0, body)
+
+    def test_empty_block_beside_valid_dialogue_keeps_the_count(self):
+        for blocks in ((EMPTY_BODY, VALID_TWO), (VALID_TWO, EMPTY_BODY)):
+            errors, warnings, rows = validate_and_export.validate_project(
+                make_project(make_prompt(*blocks))
+            )
+            self.assertEqual(errors, [], blocks)
+            self.assertEqual(len([w for w in warnings if "空的中文台词块" in w]), 1, blocks)
+            self.assertEqual(rows[0]["cjk"], 2, blocks)
+
+    def test_two_empty_blocks_are_counted_together(self):
+        prompt = make_prompt(empty_block(" "), VALID_TWO, "<d>[Chinese]  </d>")
+        _, warnings, _ = validate_and_export.validate_project(make_project(prompt))
+        self.assertEqual(
+            [w for w in warnings if "空的中文台词块" in w],
+            [
+                "[shot_1] 检测到 2 个空的中文台词块 <d>[Chinese] </d>，"
+                "正文为空，请补充台词或删除空标签"
+            ],
+        )
+
+    def test_shots_without_or_with_real_dialogue_are_unchanged(self):
+        for blocks, expected in (
+            ((), 0),
+            ((VALID_TWO,), 2),
+            ((VALID_TWO, f"<d>[Chinese] {CJK_2}</d>"), 4),
+        ):
+            errors, warnings, rows = validate_and_export.validate_project(
+                make_project(make_prompt(*blocks))
+            )
+            self.assertEqual(errors, [], blocks)
+            self.assertEqual([w for w in warnings if "空的中文台词块" in w], [], blocks)
+            self.assertEqual(rows[0]["cjk"], expected, blocks)
+
+    def test_overview_preview_skips_the_empty_block(self):
+        project = make_project(make_prompt(VALID_TWO, EMPTY_BODY))
+        markdown = validate_and_export.render_storyboard_md(project)
+        row = next(line for line in markdown.splitlines() if line.startswith("| `shot_1`"))
+        self.assertTrue(row.endswith("| 你好 |"), row)
+
+    def test_overview_preview_keeps_two_real_dialogues(self):
+        project = make_project(make_prompt(VALID_TWO, f"<d>[Chinese] {CJK_2}</d>"))
+        markdown = validate_and_export.render_storyboard_md(project)
+        row = next(line for line in markdown.splitlines() if line.startswith("| `shot_1`"))
+        self.assertTrue(row.endswith(f"| 你好 / {CJK_2} |"), row)
+
+    def test_overview_preview_falls_back_when_every_block_is_empty(self):
+        project = make_project(make_prompt(EMPTY_BODY))
+        markdown = validate_and_export.render_storyboard_md(project)
+        row = next(line for line in markdown.splitlines() if line.startswith("| `shot_1`"))
+        self.assertTrue(row.endswith("| （无台词） |"), row)
+
+
 class UsePrevLastFrameValidationTest(unittest.TestCase):
     def test_boolean_values_are_accepted(self):
         for value in (True, False):

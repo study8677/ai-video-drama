@@ -116,6 +116,11 @@ def validate_project(data: dict) -> tuple[list[str], list[str], list[dict]]:
         if (prompt.count("<d>") != len(dialogues)
                 or prompt.count("</d>") != len(dialogues)):
             errors.append(f"[{sid}] 检测到 <d> 标签但格式不符合 <d>[Chinese] ... </d>")
+        empty_dialogues = sum(1 for d in dialogues if not d.strip())
+        if empty_dialogues:
+            warnings.append(
+                f"[{sid}] 检测到 {empty_dialogues} 个空的中文台词块 <d>[Chinese] </d>，正文为空，请补充台词或删除空标签"
+            )
         total_cjk = sum(count_cjk(d) for d in dialogues)
         max_recommended = int(round(dur_sec * 3.8))  # ~20 字 / 5.17s
         hard_limit = int(round(dur_sec * 4.7))       # ~24 字 / 5.17s
@@ -166,7 +171,9 @@ def render_storyboard_md(data: dict) -> str:
     for s in data["shots"]:
         mode = "I2VA(尾帧衔接)" if s.get("use_prev_last_frame") else ("I2VA(指定首图)" if s.get("init_image") else "T2VA(新场开镜)")
         sp = ",".join(sorted(set(SPEAKER_PATTERN.findall(s.get("prompt", ""))))) or "-"
-        dlg = s.get("dialogue_zh") or " / ".join(DIALOGUE_PATTERN.findall(s.get("prompt", ""))) or "（无台词）"
+        dlg = s.get("dialogue_zh") or " / ".join(
+            d for d in DIALOGUE_PATTERN.findall(s.get("prompt", "")) if d.strip()
+        ) or "（无台词）"
         lines.append(f"| `{s['id']}` | {s['title']} | `{s.get('scene_id', '-')}` | {mode} | `{s['seed']}` | {sp} | {dlg} |")
 
     lines.extend(["", "---", ""])
