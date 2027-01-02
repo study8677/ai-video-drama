@@ -129,6 +129,78 @@ class MalformedDialogueTest(unittest.TestCase):
             self.assertIn("[Shot 1]", md_path.read_text(encoding="utf-8"))
 
 
+class DialogueZhValidationTest(unittest.TestCase):
+    def test_absent_null_and_empty_string_are_accepted(self):
+        for present, value in ((False, None), (True, None), (True, "")):
+            project = make_project(make_prompt(VALID_TWO))
+            if present:
+                project["shots"][0]["dialogue_zh"] = value
+            errors, _, _ = validate_and_export.validate_project(project)
+            self.assertEqual(errors, [], (present, value))
+            self.assertEqual(
+                validate_and_export.render_storyboard_md(project).count("中文台词"),
+                1,
+                (present, value),
+            )
+
+    def test_text_values_keep_their_selection_semantics(self):
+        project = make_project(make_prompt(VALID_TWO))
+        project["shots"][0]["dialogue_zh"] = "改过的台词"
+        errors, _, _ = validate_and_export.validate_project(project)
+        self.assertEqual(errors, [])
+        markdown = validate_and_export.render_storyboard_md(project)
+        self.assertIn("改过的台词", markdown)
+
+    def test_a_shot_without_the_field_still_uses_the_prompt_dialogue(self):
+        project = make_project(make_prompt(VALID_TWO))
+        markdown = validate_and_export.render_storyboard_md(project)
+        self.assertIn("你好", markdown)
+
+    def test_values_that_are_not_text_are_rejected(self):
+        for value in (False, True, 0, 3, 2.5, [], ["你好"], {}, {"text": "你好"}):
+            project = make_project(make_prompt())
+            project["shots"][0]["dialogue_zh"] = value
+            errors, _, _ = validate_and_export.validate_project(project)
+            self.assertEqual(
+                errors, [f"[shot_1] dialogue_zh 必须是字符串，当前为 {value!r}"], value
+            )
+
+    def test_every_invalid_shot_is_reported(self):
+        project = make_project(make_prompt(), make_prompt())
+        project["shots"][0]["dialogue_zh"] = False
+        project["shots"][1]["dialogue_zh"] = 0
+        errors, _, _ = validate_and_export.validate_project(project)
+        self.assertEqual(
+            errors,
+            [
+                "[shot_1] dialogue_zh 必须是字符串，当前为 False",
+                "[shot_2] dialogue_zh 必须是字符串，当前为 0",
+            ],
+        )
+
+    def test_an_unsupported_value_stops_the_export_without_writing(self):
+        with tempfile.TemporaryDirectory() as td:
+            json_path = Path(td) / "episodes.json"
+            md_path = Path(td) / "03_\u5206\u955c\u811a\u672c.md"
+            project = make_project(make_prompt(VALID_TWO))
+            project["shots"][0]["dialogue_zh"] = {"text": "你好"}
+            json_path.write_text(json.dumps(project), encoding="utf-8")
+            md_path.write_text("kept", encoding="utf-8")
+
+            argv = [str(SCRIPT), str(json_path), "--sync-md"]
+            out = io.StringIO()
+            code = None
+            with mock.patch.object(sys, "argv", argv), redirect_stdout(out):
+                try:
+                    validate_and_export.main()
+                except SystemExit as exit_:
+                    code = exit_.code
+
+            self.assertEqual(code, 1)
+            self.assertIn("dialogue_zh", out.getvalue())
+            self.assertEqual(md_path.read_text(encoding="utf-8"), "kept")
+
+
 class UsePrevLastFrameValidationTest(unittest.TestCase):
     def test_boolean_values_are_accepted(self):
         for value in (True, False):
