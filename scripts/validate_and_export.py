@@ -200,7 +200,7 @@ def main():
         print(f"❌ 找不到文件: {args.json_path}", file=sys.stderr)
         sys.exit(1)
 
-    with args.json_path.open("r", encoding="utf-8") as f:
+    with args.json_path.open("r", encoding="utf-8-sig") as f:
         data = json.load(f)
 
     errors, warnings, rows = validate_project(data)

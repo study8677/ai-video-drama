@@ -31,7 +31,7 @@ ONLY_IDS = []                                  # 留空=跑全部；填 ["ep01_s
 # ======================
 
 assert JSON_PATH.exists(), f"请先上传 episodes.json 到 {JSON_PATH}"
-project = json.loads(JSON_PATH.read_text(encoding="utf-8"))
+project = json.loads(JSON_PATH.read_text(encoding="utf-8-sig"))
 
 PROJECT_NAME = project["project_name"]
 PROJECT_SLUG = project["project_slug"]
