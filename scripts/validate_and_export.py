@@ -173,6 +173,10 @@ def render_storyboard_md(data: dict) -> str:
 
     for s in data["shots"]:
         mode = "I2VA 链式衔接上一镜尾帧" if s.get("use_prev_last_frame") else ("I2VA 指定首帧图" if s.get("init_image") else "T2VA 新场景开镜")
+        prompt = s["prompt"].strip()
+        # Keep embedded Markdown fences inside the prompt's code block.
+        longest_run = max((len(run) for run in re.findall(r"`+", prompt)), default=0)
+        fence = "`" * max(3, longest_run + 1)
         lines.extend([
             f"## {s['id']}｜{s['title']}",
             "",
@@ -181,9 +185,9 @@ def render_storyboard_md(data: dict) -> str:
             f"- **中文台词**：{s.get('dialogue_zh', '—')}",
             f"- **尾帧锚点**：{s.get('end_frame_anchor_zh', '—')}",
             "",
-            "```text",
-            s["prompt"].strip(),
-            "```",
+            f"{fence}text",
+            prompt,
+            fence,
             "",
         ])
 
