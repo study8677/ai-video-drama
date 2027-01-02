@@ -21,6 +21,9 @@ DIALOGUE_PATTERN = re.compile(r"<d>\s*\[Chinese\]\s*(.*?)\s*</d>", re.DOTALL)
 CJK_PATTERN = re.compile(r"[\u4e00-\u9fff]")
 SPEAKER_PATTERN = re.compile(r"\((S\d+)\)")
 
+# 这些可选字段是纯文本，会原样写进分镜文档的总览与正文，所以只接受字符串。
+OPTIONAL_TEXT_FIELDS = ("dialogue_zh",)
+
 
 def count_cjk(text: str) -> int:
     return len(CJK_PATTERN.findall(text))
@@ -66,6 +69,12 @@ def validate_project(data: dict) -> tuple[list[str], list[str], list[dict]]:
         if sid in seen_ids:
             errors.append(f"[{sid}] 镜头 ID 重复")
         seen_ids.add(sid)
+
+        for field in OPTIONAL_TEXT_FIELDS:
+            value = shot.get(field)
+            if value is not None and not isinstance(value, str):
+                # The shot id can repeat, so the position in the list is named too.
+                errors.append(f"[{sid}] shots[{idx}].{field} 必须是字符串，当前为 {value!r}")
 
         raw_use_prev = shot.get("use_prev_last_frame", False)
         if not isinstance(raw_use_prev, bool):
